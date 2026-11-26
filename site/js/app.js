@@ -1,0 +1,527 @@
+// Who's That Ship? — Star Citizen silhouette / hologram quiz. No build step, no deps.
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+// ---------- storage (best effort; page works without it) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("wts:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("wts:" + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+
+// ---------- settings ----------
+const DEFAULTS = {
+  style: "holo", view: "iso", tint: "red",
+  blur: false, tiny: false, spin: false, pixel: false, fragment: false, flash: false,
+  lookalikes: "random", choices: "4", timer: "0",
+  ground: false, weighted: true, mfrOff: [],
+};
+let settings = { ...DEFAULTS, ...store.get("settings", {}) };
+const DAILY_SETTINGS = { ...DEFAULTS, view: "random", lookalikes: "similar", weighted: false, tint: settings.tint };
+
+const MOD_MULT = { blur: 1.3, tiny: 1.3, spin: 1.3, pixel: 1.3, fragment: 1.5, flash: 1.5 };
+const LOOK_MULT = { random: 1, similar: 1.3, variants: 1.6 };
+const CHOICE_MULT = { 4: 1, 6: 1.15, 8: 1.3 };
+const TIMER_MULT = { 0: 1, 20: 1.1, 10: 1.2, 5: 1.4 };
+const VIEWS = ["iso", "side", "top", "front"];
+const VIEW_LABEL = { iso: "3/4", side: "Side", top: "Top", front: "Front" };
+const HINTS = ["mfr", "role", "size", "crew", "cs"];
+const TINTS = { red: [1, .33, .3], cyan: [.35, .78, 1], green: [.38, .92, .58], white: [1, 1, 1], shadow: [0, 0, 0] };
+
+// ---------- stats ----------
+let stats = store.get("stats", {}); // id -> {seen, right}
+const missRate = (id) => { const s = stats[id]; return s ? (s.seen - s.right + 1) / (s.seen + 2) : 0.5; };
+function record(id, ok) {
+  const s = stats[id] || (stats[id] = { seen: 0, right: 0 });
+  s.seen++; if (ok) s.right++;
+  store.set("stats", stats);
+}
+
+// ---------- rng ----------
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function hashStr(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+let rng = Math.random;
+const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+function shuffle(arr) { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const todayUTC = () => new Date().toISOString().slice(0, 10);
+
+// ---------- data ----------
+let SHIPS = [], BUILD = "";
+const byId = new Map();
+
+function fmtHint(ship, key) {
+  switch (key) {
+    case "mfr": return ship.mfr || "—";
+    case "role": return [ship.career, ship.role].filter(Boolean).join(" / ") || "—";
+    case "size": return ship.dims ? `S${ship.size ?? "?"} · ${ship.dims.map((d) => Math.round(d)).join("×")} m` : `S${ship.size ?? "?"}`;
+    case "crew": return ship.crew ?? "—";
+    case "cs": return ship.cs != null ? ship.cs.toLocaleString() : "—";
+  }
+}
+
+// ---------- tint ----------
+function setTint(t) {
+  document.body.dataset.tint = t;
+  const c = TINTS[t] || TINTS.red;
+  const rows = c.map((v) => { const k = (v * 0.8 + (t === "shadow" ? 0 : 0.2)) * 1.25; return `${.2126 * k} ${.7152 * k} ${.0722 * k} 0 0`; });
+  $("#tint-matrix").setAttribute("values", `${rows.join("  ")}  0 0 0 1 0`);
+}
+
+// ---------- views ----------
+function show(name) {
+  $$(".view").forEach((v) => { v.hidden = v.id !== "view-" + name; });
+  $$(".top nav button").forEach((b) => b.dataset.nav === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  if (name !== "game") stopTimer();
+  if (name === "menu") renderMenu();
+  if (name === "study") renderStudy();
+  if (name === "settings") renderSettings();
+  window.scrollTo(0, 0);
+}
+
+// ---------- pool ----------
+function eligible(s = settings) {
+  return SHIPS.filter((x) => (s.ground || !x.ground) && !s.mfrOff.includes(x.mfr) && (s.style !== "cap" || x.cap));
+}
+function poolFor(mode, s) {
+  const base = eligible(s);
+  if (mode === "misses") return base.filter((x) => stats[x.id] && stats[x.id].seen > stats[x.id].right);
+  return base;
+}
+
+function imgSrc(ship, style, view) {
+  return style === "cap" ? `caps/${ship.id}.webp` : `ships/${ship.id}/${view}_${style}.webp`;
+}
+
+// ---------- menu ----------
+function describeSettings(s) {
+  const mods = Object.keys(MOD_MULT).filter((k) => s[k]);
+  const parts = [
+    `<b>${$(`select[name=style] option[value=${s.style}]`).textContent}</b>`,
+    `<b>${$(`select[name=view] option[value=${s.view}]`).textContent}</b>`,
+    `${s.choices} choices`,
+    s.lookalikes !== "random" ? `<b>${s.lookalikes}</b> wrong answers` : "random wrong answers",
+    s.timer !== "0" ? `${s.timer} s timer` : "no timer",
+    mods.length ? `hard: <b>${mods.join(", ")}</b>` : "no hard modifiers",
+    `×${multiplier(s).toFixed(2)} score`,
+  ];
+  return parts.join(" · ");
+}
+function renderMenu() {
+  const n = eligible().length;
+  $("#active-settings").innerHTML = `${n} ships in pool. ${describeSettings(settings)}`;
+  const need = +settings.choices;
+  $$(".mode").forEach((b) => {
+    const m = b.dataset.mode;
+    const size = m === "daily" ? poolFor("daily", DAILY_SETTINGS).length : poolFor(m, settings).length;
+    b.disabled = m === "misses" ? size === 0 : size < (m === "daily" ? 4 : need);
+  });
+  const d = store.get("daily", {});
+  const dailyDesc = $('.mode[data-mode="daily"] .mode-desc');
+  dailyDesc.textContent = d.date === todayUTC() ? `Done today: ${d.right}/10, ${d.score} pts. Replay is practice.` : "Same ten for everyone today. Fixed settings, shareable.";
+  const missN = poolFor("misses", settings).length;
+  $('.mode[data-mode="misses"] .mode-desc').textContent = missN ? `${missN} ships you have missed before.` : "Nothing to drill yet. Play a run first.";
+}
+
+// ---------- game ----------
+let run = null, round = null;
+function multiplier(s) {
+  let m = LOOK_MULT[s.lookalikes] * CHOICE_MULT[s.choices] * TIMER_MULT[s.timer];
+  for (const k in MOD_MULT) if (s[k]) m *= MOD_MULT[k];
+  return m;
+}
+
+function startRun(mode) {
+  const daily = mode === "daily";
+  const s = daily ? DAILY_SETTINGS : { ...settings };
+  rng = daily ? mulberry32(hashStr(todayUTC() + "|" + BUILD)) : Math.random;
+  const pool = poolFor(mode, s);
+  run = {
+    mode, s, pool, used: new Set(), log: [], score: 0, streak: 0, round: 0,
+    lives: mode === "endless" ? 3 : Infinity,
+    rounds: mode === "sprint" ? 20 : daily ? 10 : mode === "misses" ? Math.min(pool.length, 20) : Infinity,
+    dailyPlayed: daily && store.get("daily", {}).date === todayUTC(),
+  };
+  $("#h-lives-cell").hidden = run.lives === Infinity;
+  $("#h-best").textContent = store.get("best:" + mode, 0);
+  show("game");
+  nextRound();
+}
+
+function chooseTarget() {
+  let avail = run.pool.filter((x) => !run.used.has(x.id));
+  if (!avail.length) { run.used.clear(); avail = run.pool; }
+  if (!run.s.weighted || run.mode === "daily") return pick(avail);
+  const w = avail.map((x) => 1 + 4 * missRate(x.id));
+  let r = rng() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < avail.length; i++) if ((r -= w[i]) <= 0) return avail[i];
+  return avail[avail.length - 1];
+}
+
+function similarity(a, b) {
+  let d = Math.abs((a.size ?? 3) - (b.size ?? 3)) * 2;
+  if (a.career !== b.career) d += 1.5;
+  if (a.role !== b.role) d += 1;
+  if (a.dims && b.dims) d += Math.abs(Math.log(a.dims[0] / b.dims[0])) * 3;
+  if (a.ground !== b.ground) d += 10;
+  return d;
+}
+
+function chooseDistractors(target, n) {
+  const s = run.s;
+  // Wrong answers come from every ship (not just the pool), so small pools still get 4–8 options.
+  const all = SHIPS.filter((x) => x.id !== target.id && (s.ground || !x.ground));
+  const out = [], fams = new Set([target.family]);
+  const take = (x) => { if (out.length < n && !out.includes(x)) { out.push(x); fams.add(x.family); } };
+  if (s.lookalikes === "variants") {
+    shuffle(all.filter((x) => x.family === target.family)).forEach(take);
+  }
+  const rest = all.filter((x) => !fams.has(x.family));
+  let ordered;
+  if (s.lookalikes === "random") ordered = shuffle(rest);
+  else {
+    // closest 12 by size/career/role/length, shuffled so it is not always the same three
+    ordered = [...rest].sort((a, b) => similarity(target, a) - similarity(target, b));
+    ordered = [...shuffle(ordered.slice(0, 12)), ...ordered.slice(12)];
+  }
+  for (const x of ordered) { if (out.length >= n) break; if (!fams.has(x.family)) take(x); }
+  for (const x of shuffle(all)) take(x); // tiny pools: relax family rule
+  return out.slice(0, n);
+}
+
+function nextRound() {
+  if (run.round >= run.rounds || run.lives <= 0) return endRun();
+  run.round++;
+  const s = run.s;
+  const target = chooseTarget();
+  run.used.add(target.id);
+  const n = +s.choices;
+  const options = shuffle([target, ...chooseDistractors(target, n - 1)]);
+  let style = s.style;
+  if (style === "mixed") style = target.cap && rng() < 0.34 ? "cap" : pick(["sil", "holo"]);
+  const view = s.view === "random" ? pick(VIEWS) : s.view;
+  round = { target, options, style, view, hints: 0, answered: false, t0: 0 };
+
+  $("#h-round").textContent = run.rounds === Infinity ? run.round : `${run.round}/${run.rounds}`;
+  updateHud();
+  $("#target-label").textContent = "UNKNOWN CONTACT";
+  $("#reveal").hidden = true;
+  $("#btn-next").hidden = true;
+  $("#btn-hint").disabled = false;
+  $("#btn-skip").disabled = false;
+  $$("#sigs b").forEach((b) => { b.textContent = "???"; b.classList.remove("on"); });
+
+  const box = $("#choices");
+  box.replaceChildren(...options.map((o, i) => {
+    const b = document.createElement("button");
+    b.className = "choice"; b.dataset.id = o.id;
+    const k = document.createElement("kbd"); k.textContent = i + 1;
+    const t = document.createElement("span"); t.textContent = o.name;
+    b.append(k, t);
+    b.addEventListener("click", () => answer(o.id));
+    return b;
+  }));
+
+  loadImage(target, style, view, s);
+}
+
+function loadImage(ship, style, view, s) {
+  const img = $("#ship-img"), cv = $("#pix"), stage = $("#stage");
+  img.hidden = false; cv.hidden = true;
+  img.style.transform = ""; img.style.opacity = "0";
+  stage.style.filter = ""; stage.style.clipPath = "";
+  $("#flash-cover").hidden = true;
+  img.classList.toggle("cap", style === "cap");
+  const token = {};
+  round.token = token;
+  img.onload = () => {
+    if (round.token !== token) return;
+    const tf = [];
+    if (s.spin) tf.push(`rotate(${Math.floor(rng() * 360)}deg)`, `scaleX(${rng() < .5 ? -1 : 1})`);
+    if (s.tiny) tf.push("scale(.32)");
+    if (s.fragment && style !== "cap") {
+      const [u, v] = opaquePoint(img);
+      tf.push("scale(2.6)", `translate(${(0.5 - u) * 100}%, ${(0.5 - v) * 100}%)`);
+      stage.style.clipPath = "circle(50%)";
+    }
+    const transform = tf.join(" ");
+    if (s.blur) stage.style.filter = "blur(5px)";
+    if (s.pixel) {
+      const px = s.tiny ? 40 : 56;
+      cv.width = cv.height = px;
+      const ctx = cv.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.clearRect(0, 0, px, px);
+      const r = Math.min(px / img.naturalWidth, px / img.naturalHeight);
+      ctx.drawImage(img, (px - img.naturalWidth * r) / 2, (px - img.naturalHeight * r) / 2, img.naturalWidth * r, img.naturalHeight * r);
+      cv.style.transform = transform;
+      img.hidden = true; cv.hidden = false;
+      cv.classList.toggle("cap", style === "cap");
+    } else {
+      img.style.transform = transform;
+    }
+    img.style.opacity = "1";
+    round.t0 = performance.now();
+    if (s.flash) setTimeout(() => { if (round.token === token && !round.answered) $("#flash-cover").hidden = false; }, 1200);
+    startTimer(+s.timer);
+  };
+  img.onerror = () => { if (round.token === token) { console.warn("missing image", img.src); nextRoundSilently(); } };
+  img.src = imgSrc(ship, style, view);
+}
+function nextRoundSilently() { run.round--; nextRound(); }
+
+// random opaque pixel of the loaded image, as [0..1] coords of the square frame
+function opaquePoint(img) {
+  const N = 48, c = document.createElement("canvas"); c.width = c.height = N;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, N, N);
+  const d = ctx.getImageData(0, 0, N, N).data, pts = [];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (d[(y * N + x) * 4 + 3] > 140) pts.push([(x + .5) / N, (y + .5) / N]);
+  return pts.length ? pick(pts) : [.5, .5];
+}
+
+// ---------- timer ----------
+let raf = 0;
+function startTimer(sec) {
+  stopTimer();
+  const ring = $("#ring-timer");
+  if (!sec) return;
+  ring.classList.add("run");
+  const tick = () => {
+    const f = Math.min(1, (performance.now() - round.t0) / (sec * 1000));
+    ring.style.strokeDashoffset = String(f * 100);
+    if (f >= 1) { answer(null); return; }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+function stopTimer() {
+  cancelAnimationFrame(raf);
+  const ring = $("#ring-timer"); ring.classList.remove("run"); ring.style.strokeDashoffset = "0";
+}
+
+// ---------- hints / answers ----------
+function revealHint(key, ship) { const b = $(`#sigs b[data-hint="${key}"]`); b.textContent = fmtHint(ship, key); b.classList.add("on"); }
+function hint() {
+  if (!round || round.answered || round.hints >= HINTS.length) return;
+  revealHint(HINTS[round.hints], round.target);
+  round.hints++;
+  if (round.hints >= HINTS.length) $("#btn-hint").disabled = true;
+}
+
+function answer(id) {
+  if (!round || round.answered) return;
+  round.answered = true;
+  stopTimer();
+  const t = round.target, ok = id === t.id, s = run.s;
+  const elapsed = (performance.now() - round.t0) / 1000;
+  let pts = 0;
+  if (ok) {
+    run.streak++;
+    const speed = +s.timer ? 1 + 0.5 * Math.max(0, 1 - elapsed / +s.timer) : 1;
+    pts = Math.round(100 * multiplier(s) * Math.max(0.2, 1 - 0.2 * round.hints) * speed + Math.min(100, 10 * (run.streak - 1)));
+    run.score += pts;
+  } else {
+    run.streak = 0;
+    if (run.lives !== Infinity) run.lives--;
+  }
+  if (!(run.mode === "daily" && run.dailyPlayed)) record(t.id, ok);
+  run.log.push({ id: t.id, ok, pts, guess: id, hints: round.hints });
+
+  $$("#choices .choice").forEach((b) => {
+    b.disabled = true;
+    if (b.dataset.id === t.id) b.classList.add("right");
+    else if (b.dataset.id === id) b.classList.add("wrong");
+  });
+  HINTS.forEach((k) => revealHint(k, t));
+  $("#flash-cover").hidden = true;
+  $("#stage").style.filter = ""; $("#ship-img").style.transform = ""; $("#ship-img").hidden = false; $("#pix").hidden = true;
+  $("#stage").style.clipPath = "";
+  $("#target-label").textContent = t.name.toUpperCase();
+
+  const v = $("#verdict");
+  v.className = "verdict " + (ok ? "good" : "bad");
+  v.textContent = ok ? `Correct · +${pts}` : id === null ? (elapsed >= +s.timer && +s.timer ? "Time out" : "Skipped") : "Wrong";
+  $("#reveal-name").textContent = t.name;
+  $("#reveal-meta").textContent = [t.mfr, fmtHint(t, "role"), fmtHint(t, "size"), `crew ${fmtHint(t, "crew")}`].join(" · ");
+  $("#reveal-views").replaceChildren(...VIEWS.map((vw) => {
+    const f = document.createElement("figure");
+    const im = document.createElement("img"); im.src = imgSrc(t, "holo", vw); im.alt = `${t.name} ${VIEW_LABEL[vw]}`; im.loading = "lazy";
+    const c = document.createElement("figcaption"); c.textContent = VIEW_LABEL[vw];
+    f.append(im, c); return f;
+  }));
+  $("#reveal").hidden = false;
+  $("#btn-next").hidden = false;
+  $("#btn-hint").disabled = true;
+  $("#btn-skip").disabled = true;
+  $("#btn-next").textContent = run.round >= run.rounds || run.lives <= 0 ? "Results" : "Next";
+  $("#btn-next").focus({ preventScroll: true });
+  updateHud();
+}
+
+function updateHud() {
+  $("#h-score").textContent = run.score;
+  $("#h-streak").textContent = run.streak;
+  $("#h-lives").textContent = run.lives === Infinity ? "∞" : "▮".repeat(run.lives) || "0";
+}
+
+function endRun() {
+  stopTimer();
+  const right = run.log.filter((l) => l.ok).length;
+  const key = "best:" + run.mode;
+  const best = store.get(key, 0);
+  const isBest = run.score > best && !(run.mode === "daily" && run.dailyPlayed);
+  if (isBest) store.set(key, run.score);
+  const names = { endless: "Endless", sprint: "Sprint 20", daily: "Daily 10", misses: "Drill misses" };
+  $("#res-kicker").textContent = names[run.mode] + (isBest ? " · new best" : "");
+  $("#res-title").textContent = `${right}/${run.log.length} identified · ${run.score} pts`;
+  $("#res-sub").textContent = isBest ? "New personal best." : `Best: ${Math.max(best, run.score)} pts.`;
+  const share = $("#res-share"), copy = $("#btn-copy");
+  if (run.mode === "daily") {
+    if (!run.dailyPlayed) store.set("daily", { date: todayUTC(), right, score: run.score });
+    const text = `Who's That Ship? Daily ${todayUTC()}\n${right}/10 · ${run.score} pts\n${run.log.map((l) => (l.ok ? (l.hints ? "🟨" : "🟩") : "🟥")).join("")}\n${location.href.split("#")[0]}`;
+    share.textContent = text; share.hidden = false; copy.hidden = false;
+    copy.onclick = () => navigator.clipboard?.writeText(text).then(() => { copy.textContent = "Copied"; }, () => {});
+    copy.textContent = "Copy result";
+  } else { share.hidden = true; copy.hidden = true; }
+  $("#res-log").replaceChildren(...run.log.map((l) => {
+    const li = document.createElement("li");
+    const s = byId.get(l.id);
+    const tag = document.createElement("span"); tag.className = l.ok ? "ok" : "no"; tag.textContent = l.ok ? "✔ " : "✘ ";
+    const nm = document.createTextNode(s.name);
+    li.append(tag, nm);
+    if (!l.ok) { const sm = document.createElement("small"); sm.textContent = l.guess ? ` — you said ${byId.get(l.guess).name}` : " — no answer"; li.append(sm); }
+    return li;
+  }));
+  show("results");
+}
+
+// ---------- study ----------
+function renderStudy() {
+  const q = $("#study-q").value.trim().toLowerCase();
+  const sort = $("#study-sort").value;
+  const style = settings.style === "mixed" ? "holo" : settings.style;
+  let list = eligible().filter((x) => !q || `${x.name} ${x.mfr} ${x.role} ${x.career}`.toLowerCase().includes(q));
+  if (sort === "weak") list.sort((a, b) => missRate(b.id) - missRate(a.id));
+  else if (sort === "size") list.sort((a, b) => (a.dims?.[0] ?? 0) - (b.dims?.[0] ?? 0));
+  const grid = $("#study-grid");
+  grid.classList.toggle("hide-names", $("#study-hide").checked);
+  grid.replaceChildren(...list.map((x) => {
+    const card = document.createElement("button");
+    card.className = "card"; card.type = "button";
+    let vi = VIEWS.indexOf(settings.view === "random" ? "iso" : settings.view);
+    const pic = document.createElement("div"); pic.className = "pic";
+    const im = document.createElement("img"); im.loading = "lazy"; im.alt = x.name;
+    im.src = imgSrc(x, style, VIEWS[vi]);
+    if (style === "cap") im.style.filter = "none";
+    pic.append(im);
+    const cap = document.createElement("div"); cap.className = "cap-line";
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = x.name;
+    const st = stats[x.id];
+    const sm = document.createElement("small");
+    sm.textContent = `${fmtHint(x, "role")}${st ? ` · ${st.right}/${st.seen}` : ""}`;
+    cap.append(nm, sm);
+    card.append(pic, cap);
+    card.title = "Click: next angle / show name";
+    card.addEventListener("click", () => {
+      card.classList.add("peek");
+      if (style === "cap") return;
+      vi = (vi + 1) % VIEWS.length; im.src = imgSrc(x, style, VIEWS[vi]);
+    });
+    return card;
+  }));
+}
+
+// ---------- settings ----------
+function renderSettings() {
+  const f = $("#settings");
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    if (el.type === "checkbox") el.checked = !!settings[el.name];
+    else el.value = settings[el.name];
+  }
+  const caps = SHIPS.filter((x) => x.cap).length;
+  f.elements.style.querySelector('option[value="cap"]').textContent = `Real in-game caps only (${caps})`;
+  const mfrs = [...new Set(SHIPS.map((x) => x.mfr))].sort();
+  $("#mfr-list").replaceChildren(...mfrs.map((m) => {
+    const l = document.createElement("label"); l.className = "chk";
+    const c = document.createElement("input"); c.type = "checkbox"; c.checked = !settings.mfrOff.includes(m); c.dataset.mfr = m;
+    c.addEventListener("change", () => {
+      settings.mfrOff = c.checked ? settings.mfrOff.filter((x) => x !== m) : [...settings.mfrOff, m];
+      saveSettings();
+    });
+    const n = SHIPS.filter((x) => x.mfr === m).length;
+    l.append(c, document.createTextNode(` ${m} (${n})`));
+    return l;
+  }));
+  const seen = Object.values(stats);
+  const tot = seen.reduce((a, s) => a + s.seen, 0), ok = seen.reduce((a, s) => a + s.right, 0);
+  $("#progress-meta").textContent = tot ? `${seen.length} ships seen · ${ok}/${tot} correct (${Math.round(100 * ok / tot)}%)` : "No answers yet.";
+}
+function saveSettings() { store.set("settings", settings); setTint(settings.tint); }
+
+function bindSettings() {
+  const f = $("#settings");
+  f.addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el.name) return;
+    settings[el.name] = el.type === "checkbox" ? el.checked : el.value;
+    saveSettings();
+  });
+  $("#mfr-all").onclick = () => { settings.mfrOff = []; saveSettings(); renderSettings(); };
+  $("#mfr-none").onclick = () => { settings.mfrOff = [...new Set(SHIPS.map((x) => x.mfr))]; saveSettings(); renderSettings(); };
+  $("#btn-reset").onclick = () => {
+    if (!$("#btn-reset").dataset.armed) { $("#btn-reset").dataset.armed = "1"; $("#btn-reset").textContent = "Click again to wipe"; return; }
+    stats = {}; store.set("stats", stats);
+    ["endless", "sprint", "daily", "misses"].forEach((m) => store.set("best:" + m, 0));
+    delete $("#btn-reset").dataset.armed; $("#btn-reset").textContent = "Reset stats";
+    renderSettings();
+  };
+}
+
+// ---------- wiring ----------
+function bind() {
+  document.addEventListener("click", (e) => {
+    const nav = e.target.closest("[data-nav]");
+    if (nav) { e.preventDefault(); show(nav.dataset.nav); }
+    const mode = e.target.closest(".mode");
+    if (mode && !mode.disabled) startRun(mode.dataset.mode);
+  });
+  $("#btn-hint").onclick = hint;
+  $("#btn-skip").onclick = () => answer(null);
+  $("#btn-next").onclick = nextRound;
+  $("#btn-again").onclick = () => startRun(run.mode);
+  $("#study-q").addEventListener("input", renderStudy);
+  $("#study-sort").addEventListener("change", renderStudy);
+  $("#study-hide").addEventListener("change", renderStudy);
+  document.addEventListener("keydown", (e) => {
+    if ($("#view-game").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.matches("input, select")) return;
+    const k = e.key.toLowerCase();
+    if (/^[1-8]$/.test(k) && round && !round.answered) { const o = round.options[+k - 1]; if (o) answer(o.id); }
+    else if (k === "h") hint();
+    else if (k === "s" && round && !round.answered) answer(null);
+    else if ((k === "enter" || k === " ") && round?.answered) { e.preventDefault(); nextRound(); }
+  });
+  bindSettings();
+}
+
+async function init() {
+  setTint(settings.tint);
+  bind();
+  try {
+    const res = await fetch("data/ships.json");
+    const data = await res.json();
+    SHIPS = Array.isArray(data.ships) ? data.ships : [];
+    BUILD = data.build || "";
+  } catch (err) {
+    console.error(err);
+    $("#data-meta").textContent = "Could not load ship data.";
+    return;
+  }
+  SHIPS.forEach((x) => byId.set(x.id, x));
+  $("#data-meta").textContent = `${SHIPS.length} ships · game build ${BUILD}`;
+  $("#foot-build").textContent = `game build ${BUILD}`;
+  show("menu");
+}
+init();

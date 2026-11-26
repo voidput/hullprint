@@ -1,0 +1,6 @@
+.tmp/
+scratch/
+*.glb
+*.stl
+.env
+.claude/

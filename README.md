@@ -1,0 +1,35 @@
+# Who's That Ship?
+
+Star Citizen ship-ID trainer: name the ship from its silhouette or target hologram.
+Static site in `site/`, deployed to GitHub Pages by `.github/workflows/pages.yml`.
+
+## Modes
+- **Endless**: three strikes, streaks add bonus points.
+- **Sprint 20**: twenty contacts, chase a best score.
+- **Daily 10**: the same seeded ten for everyone each UTC day, fixed settings, shareable emoji result.
+- **Drill misses**: only ships you have got wrong before.
+- **Study**: browse every ship, click to cycle angles, sort by your weakest.
+
+## Settings
+- Image: hologram / silhouette / mixed / real in-game caps; angle (3/4, side, top, front, random); tint (hostile red, friendly blue, neutral green, white, shadow).
+- Hard mode (each multiplies score): blur, long range (tiny), random roll and flip, low-res sensor, partial contact (zoomed chunk), 1.2 s flash, lookalike wrong answers (same size and career, or same hull family), 4/6/8 choices, 20/10/5 s timer.
+- Pool: manufacturers, ground vehicles, and weighting toward ships you miss.
+- Hints (H): manufacturer, role, size and dimensions, crew, cross-section. Each hint costs 20% of the round's points.
+
+Keys: `1`–`8` answer, `H` hint, `S` skip, `Enter` next.
+
+## Rebuilding the images and data
+Needs `../sc-ship-models` (GLBs exported from the game with StarBreaker), `../sc-gamedata` (`data/game-ships.json`), Blender 4+ and ImageMagick.
+
+```bash
+JOBS=4 scripts/render_all.sh                 # Blender: GLB -> .tmp/renders/<entity>/<view>_<style>.png
+uv run --no-project scripts/build_data.py    # -> site/ships/*.webp, site/caps/*.webp, site/data/ships.json
+python3 -m http.server -d site 8000          # local preview
+```
+
+Only 2D renders are published. The 3D models never leave the local machine.
+
+### Real hologram captures
+Put in-game target-hologram screenshots, cropped so the ship name is not visible, at `caps/<entity>.png` (entity names are listed in `../sc-ship-models/ships.tsv`), then re-run `build_data.py`. They show up under the "Real in-game caps" and "Mixed" styles.
+
+Fan-made. Not affiliated with Cloud Imperium Games. Star Citizen® and ship designs © Cloud Imperium.
