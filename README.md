@@ -11,6 +11,11 @@ Static site in `site/`, deployed to GitHub Pages by `.github/workflows/pages.yml
 - **Drill misses**: only ships you have got wrong before.
 - **Study**: browse every ship, click to cycle angles, sort by your weakest.
 
+## Leaderboard & sharing
+- Local top 10 per mode (callsign, score, hits, best streak, multiplier, date), kept in the browser's localStorage. No server.
+- The results screen shows a high-score banner and your rank, lets you edit your callsign, and shows that mode's board.
+- **Share to Discord:** copy a ready-to-paste text summary (markdown-escaped, @mentions defused) or a 1200×630 PNG score card (copy to clipboard or save). The card shows the last ship you identified as a hologram.
+
 ## Settings
 - Image: hologram / silhouette / mixed / real in-game caps; angle (3/4, side, top, front, random); tint (hostile red, friendly blue, neutral green, white, shadow).
 - Hard mode (each multiplies score): blur, long range (tiny), random roll and flip, low-res sensor, partial contact (zoomed chunk), 1.2 s flash, lookalike wrong answers (same size and career, or same hull family), 4/6/8 choices, 20/10/5 s timer.

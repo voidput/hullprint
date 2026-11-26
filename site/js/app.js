@@ -1,4 +1,6 @@
 // Hullprint — Star Citizen ship ID trainer (silhouettes / target holograms). No build step, no deps.
+import { MODE_NAMES, makeScores, sanitizeName, scoreTable } from "./scores.js";
+import { discordText, drawCard, copyText, copyImage, saveImage } from "./share.js";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
@@ -7,6 +9,13 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem("wts:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("wts:" + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
+const scores = makeScores(store);
+
+let toastTimer = 0;
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2200);
+}
 
 // ---------- settings ----------
 const DEFAULTS = {
@@ -76,6 +85,7 @@ function show(name) {
   if (name === "menu") renderMenu();
   if (name === "study") renderStudy();
   if (name === "settings") renderSettings();
+  if (name === "scores") renderScores();
   window.scrollTo(0, 0);
 }
 
@@ -121,6 +131,29 @@ function renderMenu() {
   dailyDesc.textContent = d.date === todayUTC() ? `Done today: ${d.right}/10, ${d.score} pts. Replay is practice.` : "Same ten for everyone today. Fixed settings, shareable.";
   const missN = poolFor("misses", settings).length;
   $('.mode[data-mode="misses"] .mode-desc').textContent = missN ? `${missN} ships you have missed before.` : "Nothing to drill yet. Play a run first.";
+  $$(".mode").forEach((b) => {
+    let el = b.querySelector(".mode-best");
+    if (!el) { el = document.createElement("span"); el.className = "mode-best"; b.append(el); }
+    const top = scores.list(b.dataset.mode)[0];
+    el.textContent = top ? `🏆 ${top.s.toLocaleString()} · ${top.name}` : "";
+  });
+}
+
+// ---------- leaderboard ----------
+let boardTab = store.get("boardTab", "endless");
+function renderScores() {
+  if (!MODE_NAMES[boardTab]) boardTab = "endless";
+  $("#score-tabs").replaceChildren(...Object.entries(MODE_NAMES).map(([m, label]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.role = "tab"; b.className = "tab"; b.textContent = label;
+    b.setAttribute("aria-selected", String(m === boardTab));
+    b.onclick = () => { boardTab = m; store.set("boardTab", m); renderScores(); };
+    return b;
+  }));
+  $("#score-board").replaceChildren(scoreTable(scores.list(boardTab)));
+  const clr = $("#btn-clear-board");
+  delete clr.dataset.armed; clr.textContent = `Clear ${MODE_NAMES[boardTab]} board`;
+  clr.disabled = !scores.list(boardTab).length;
 }
 
 // ---------- game ----------
@@ -137,13 +170,13 @@ function startRun(mode) {
   rng = daily ? mulberry32(hashStr(todayUTC() + "|" + BUILD)) : Math.random;
   const pool = poolFor(mode, s);
   run = {
-    mode, s, pool, used: new Set(), log: [], score: 0, streak: 0, round: 0,
+    mode, s, pool, used: new Set(), log: [], score: 0, streak: 0, maxStreak: 0, round: 0,
     lives: mode === "endless" ? 3 : Infinity,
     rounds: mode === "sprint" ? 20 : daily ? 10 : mode === "misses" ? Math.min(pool.length, 20) : Infinity,
     dailyPlayed: daily && store.get("daily", {}).date === todayUTC(),
   };
   $("#h-lives-cell").hidden = run.lives === Infinity;
-  $("#h-best").textContent = store.get("best:" + mode, 0);
+  $("#h-best").textContent = scores.best(mode);
   show("game");
   nextRound();
 }
@@ -318,6 +351,7 @@ function answer(id) {
   let pts = 0;
   if (ok) {
     run.streak++;
+    run.maxStreak = Math.max(run.maxStreak, run.streak);
     const speed = +s.timer ? 1 + 0.5 * Math.max(0, 1 - elapsed / +s.timer) : 1;
     pts = Math.round(100 * multiplier(s) * Math.max(0.2, 1 - 0.2 * round.hints) * speed + Math.min(100, 10 * (run.streak - 1)));
     run.score += pts;
@@ -368,22 +402,61 @@ function updateHud() {
 function endRun() {
   stopTimer();
   const right = run.log.filter((l) => l.ok).length;
-  const key = "best:" + run.mode;
-  const best = store.get(key, 0);
-  const isBest = run.score > best && !(run.mode === "daily" && run.dailyPlayed);
-  if (isBest) store.set(key, run.score);
-  const names = { endless: "Endless", sprint: "Sprint 20", daily: "Daily 10", misses: "Drill misses" };
-  $("#res-kicker").textContent = names[run.mode] + (isBest ? " · new best" : "");
-  $("#res-title").textContent = `${right}/${run.log.length} identified · ${run.score} pts`;
-  $("#res-sub").textContent = isBest ? "New personal best." : `Best: ${Math.max(best, run.score)} pts.`;
-  const share = $("#res-share"), copy = $("#btn-copy");
-  if (run.mode === "daily") {
-    if (!run.dailyPlayed) store.set("daily", { date: todayUTC(), right, score: run.score });
-    const text = `Hullprint Daily ${todayUTC()}\n${right}/10 · ${run.score} pts\n${run.log.map((l) => (l.ok ? (l.hints ? "🟨" : "🟩") : "🟥")).join("")}\n${location.href.split("#")[0]}`;
-    share.textContent = text; share.hidden = false; copy.hidden = false;
-    copy.onclick = () => navigator.clipboard?.writeText(text).then(() => { copy.textContent = "Copied"; }, () => {});
-    copy.textContent = "Copy result";
-  } else { share.hidden = true; copy.hidden = true; }
+  const practice = run.mode === "daily" && run.dailyPlayed;
+  const prevBest = scores.best(run.mode);
+  const callsign = sanitizeName(store.get("callsign", ""));
+  const mult = multiplier(run.s);
+  // a run with no answers is not worth a board slot
+  const placed = !practice && run.log.length
+    ? scores.add(run.mode, { name: callsign, s: run.score, hit: right, n: run.log.length, st: run.maxStreak, x: mult, d: todayUTC() })
+    : { rank: 0, id: "" };
+  const isBest = placed.rank === 1 && run.score > prevBest;
+  if (run.mode === "daily" && !practice) store.set("daily", { date: todayUTC(), right, score: run.score });
+
+  $("#res-kicker").textContent = MODE_NAMES[run.mode] + (practice ? " · practice (already played today)" : "");
+  $("#res-title").textContent = `${right}/${run.log.length} identified · ${run.score.toLocaleString()} pts`;
+  $("#res-sub").textContent = isBest ? "🏆 New high score!" : placed.rank ? `#${placed.rank} on your ${MODE_NAMES[run.mode]} board.` : `Best: ${prevBest.toLocaleString()} pts.`;
+  $("#res-sub").classList.toggle("hi", isBest);
+
+  const cs = $("#callsign");
+  cs.value = store.get("callsign", "");
+  cs.oninput = () => {
+    store.set("callsign", cs.value);
+    if (placed.id) scores.rename(placed.id, cs.value);
+    renderShare(); renderResBoard();
+  };
+
+  const MOD_LABEL = { blur: "blur", tiny: "long range", spin: "roll", pixel: "low-res", fragment: "partial", flash: "flash" };
+  const lastHit = [...run.log].reverse().find((l) => l.ok) || run.log[run.log.length - 1];
+  const ship = lastHit ? byId.get(lastHit.id) : null;
+  const spec = () => ({
+    name: sanitizeName(store.get("callsign", "")), modeName: MODE_NAMES[run.mode], date: todayUTC(),
+    score: run.score, hit: right, n: run.log.length, streak: run.maxStreak, mult,
+    mods: [...Object.keys(MOD_LABEL).filter((k) => run.s[k]).map((k) => MOD_LABEL[k]), ...(run.s.lookalikes !== "random" ? [run.s.lookalikes] : [])],
+    log: run.log, rank: placed.rank,
+    ship: ship ? { name: ship.name, src: imgSrc(ship, "holo", "iso") } : null,
+  });
+  let drawSeq = 0;
+  const renderShare = async () => {
+    const sp = spec();
+    $("#res-share").textContent = discordText(sp);
+    const seq = ++drawSeq, cv = await drawCard(sp);
+    if (seq !== drawSeq) return;
+    const pv = $("#card-preview");
+    pv.getContext("2d").drawImage(cv, 0, 0);
+  };
+  const renderResBoard = () => {
+    $("#res-board-title").textContent = `${MODE_NAMES[run.mode]} high scores`;
+    $("#res-board").replaceChildren(scoreTable(scores.list(run.mode), placed.id));
+  };
+  renderShare(); renderResBoard();
+
+  $("#btn-copy-text").onclick = async () => toast((await copyText(discordText(spec()))) ? "Copied. Paste it in Discord." : "Copy failed. Select the text and copy it.");
+  $("#btn-copy-img").onclick = () => copyImage(spec()).then(() => toast("Image copied. Paste it in Discord."), () => { toast("This browser can't copy images, so it was saved instead."); saveImage(spec()); });
+  $("#btn-save-img").onclick = () => saveImage(spec());
+  const ns = $("#btn-native-share");
+  ns.hidden = typeof navigator.share !== "function";
+  ns.onclick = () => Promise.resolve(navigator.share({ text: discordText(spec()) })).catch(() => {});
   $("#res-log").replaceChildren(...run.log.map((l) => {
     const li = document.createElement("li");
     const s = byId.get(l.id);
@@ -473,7 +546,6 @@ function bindSettings() {
   $("#btn-reset").onclick = () => {
     if (!$("#btn-reset").dataset.armed) { $("#btn-reset").dataset.armed = "1"; $("#btn-reset").textContent = "Click again to wipe"; return; }
     stats = {}; store.set("stats", stats);
-    ["endless", "sprint", "daily", "misses"].forEach((m) => store.set("best:" + m, 0));
     delete $("#btn-reset").dataset.armed; $("#btn-reset").textContent = "Reset stats";
     renderSettings();
   };
@@ -491,6 +563,11 @@ function bind() {
   $("#btn-skip").onclick = () => answer(null);
   $("#btn-next").onclick = nextRound;
   $("#btn-again").onclick = () => startRun(run.mode);
+  $("#btn-clear-board").onclick = () => {
+    const b = $("#btn-clear-board");
+    if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Click again to confirm"; return; }
+    scores.clear(boardTab); renderScores();
+  };
   $("#study-q").addEventListener("input", renderStudy);
   $("#study-sort").addEventListener("change", renderStudy);
   $("#study-hide").addEventListener("change", renderStudy);

@@ -201,3 +201,26 @@ footer { padding: 16px; text-align: center; font-size: 12px; color: var(--muted)
   .top nav button { padding: 6px 6px; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Leaderboard + share */
+.mode-best { font-family: var(--mono); font-size: 12px; color: var(--accent); min-height: 1em; }
+#res-sub.hi { color: #e8c547; font-weight: 700; }
+.callsign { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.callsign input { text-transform: none; letter-spacing: normal; font-size: 16px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; width: min(260px, 100%); }
+.callsign input:focus, input[type=search]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.share-box { margin-top: 8px; }
+.card-preview { display: block; width: 100%; max-width: 600px; height: auto; aspect-ratio: 1200 / 630; border: 1px solid var(--line); border-radius: 6px; background: #0b0d10; }
+.share-box .share { max-width: 600px; margin: 10px 0 0; font-size: 13px; overflow-x: auto; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.tab { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px 14px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+.tab[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+#score-board, #res-board { overflow-x: auto; }
+table.scores { width: 100%; border-collapse: collapse; font-size: 14px; }
+.scores th { text-align: left; font-weight: 600; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.scores td { padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.scores td.n { font-family: var(--mono); text-align: right; }
+.scores th:nth-child(n+3):nth-child(-n+6) { text-align: right; }
+.scores tr.me td { background: var(--accent-soft); color: var(--text); }
+.scores tr.me td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.scores td.empty { color: var(--muted); text-align: center; padding: 20px; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; padding: 10px 16px; font-size: 14px; max-width: calc(100vw - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.5); }

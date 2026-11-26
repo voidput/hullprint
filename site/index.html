@@ -24,6 +24,7 @@
     <nav>
       <button data-nav="menu">Play</button>
       <button data-nav="study">Study</button>
+      <button data-nav="scores">Scores</button>
       <button data-nav="settings">Settings</button>
     </nav>
   </header>
@@ -100,14 +101,42 @@
       <p class="kicker" id="res-kicker">Run over</p>
       <h1 id="res-title"></h1>
       <p class="lede" id="res-sub"></p>
-      <pre class="share" id="res-share" hidden></pre>
+      <label class="callsign">Callsign
+        <input type="text" id="callsign" maxlength="18" autocomplete="nickname" placeholder="Pilot" spellcheck="false">
+      </label>
       <div class="row">
         <button class="primary" id="btn-again">Again</button>
-        <button class="ghost" id="btn-copy" hidden>Copy result</button>
+        <button class="ghost" data-nav="scores">Leaderboard</button>
         <button class="ghost" data-nav="menu">Menu</button>
       </div>
+
+      <div class="share-box">
+        <h3 class="sub">Share to Discord</h3>
+        <canvas id="card-preview" class="card-preview" width="1200" height="630" aria-label="Score card preview"></canvas>
+        <pre class="share" id="res-share"></pre>
+        <div class="row">
+          <button class="ghost" id="btn-copy-text">Copy text</button>
+          <button class="ghost" id="btn-copy-img">Copy image</button>
+          <button class="ghost" id="btn-save-img">Save PNG</button>
+          <button class="ghost" id="btn-native-share" hidden>Share…</button>
+        </div>
+      </div>
+
+      <h3 class="sub" id="res-board-title">High scores</h3>
+      <div id="res-board"></div>
       <h3 class="sub">This run</h3>
       <ol class="log" id="res-log"></ol>
+    </section>
+
+    <!-- SCORES -->
+    <section id="view-scores" class="view" hidden>
+      <h1>Leaderboard</h1>
+      <p class="lede">Your top 10 runs per mode, kept in this browser.</p>
+      <div class="tabs" role="tablist" id="score-tabs"></div>
+      <div id="score-board"></div>
+      <div class="row">
+        <button class="ghost danger" id="btn-clear-board">Clear this board</button>
+      </div>
     </section>
 
     <!-- STUDY -->
@@ -204,6 +233,7 @@
         <fieldset>
           <legend>Progress</legend>
           <p class="meta" id="progress-meta"></p>
+          <p class="meta">Resets per-ship accuracy (used by Drill misses and weighting). High scores are cleared from the Leaderboard page.</p>
           <button type="button" class="ghost danger" id="btn-reset">Reset stats</button>
         </fieldset>
       </form>
@@ -215,6 +245,7 @@
     Shapes rendered from game files; stats from <span id="foot-build">game data</span>.
   </footer>
 
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
