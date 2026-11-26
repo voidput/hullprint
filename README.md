@@ -19,7 +19,7 @@ Static site in `site/`, deployed to GitHub Pages by `.github/workflows/pages.yml
 ## Settings
 - Image: hologram / silhouette / mixed / real in-game caps; angle (3/4, side, top, front, random); tint (hostile red, friendly blue, neutral green, white, shadow).
 - Hard mode (each multiplies score): blur, long range (tiny), random roll and flip, low-res sensor, partial contact (zoomed chunk), 1.2 s flash, lookalike wrong answers (same size and career, or same hull family), 4/6/8 choices, 20/10/5 s timer.
-- Pool: manufacturers, ground vehicles, and weighting toward ships you miss.
+- Pool: variants (default **base hull only**: variants that share a silhouette, e.g. Avenger Titan/Stalker/Warlock, collapse into one "Aegis Avenger" answer and the reveal lists them; **all variants** for the hard way), manufacturers, ground vehicles, and weighting toward ships you miss. Hull groups live in `HULLS` / `HULL_SPLIT` in `scripts/build_data.py`.
 - Hints (H): manufacturer, role, size and dimensions, crew, cross-section. Each hint costs 20% of the round's points.
 
 Keys: `1`–`8` answer, `H` hint, `S` skip, `Enter` next.

@@ -146,7 +146,7 @@ body[data-tint="shadow"] .stage::after { display: none; }
 
 .reveal { margin-top: 18px; border: 1px solid var(--line); border-radius: 6px; padding: 16px; background: var(--bg-2); }
 .reveal-head h2 { margin: 2px 0 4px; font-size: 24px; }
-.reveal-head p { margin: 0; color: var(--muted); font-size: 14px; font-family: var(--mono); }
+.reveal-head p { margin: 0; color: var(--muted); font-size: 14px; font-family: var(--mono); white-space: pre-line; }
 .verdict { font-size: 12px; letter-spacing: .2em; text-transform: uppercase; font-weight: 700; }
 .verdict.good { color: var(--good); }
 .verdict.bad { color: var(--bad); }

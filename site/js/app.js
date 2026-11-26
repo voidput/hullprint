@@ -21,7 +21,7 @@ function toast(msg) {
 const DEFAULTS = {
   style: "holo", view: "iso", tint: "red",
   blur: false, tiny: false, spin: false, pixel: false, fragment: false, flash: false,
-  lookalikes: "random", choices: "4", timer: "0",
+  lookalikes: "random", choices: "4", timer: "0", variants: "base",
   ground: false, weighted: true, mfrOff: [],
 };
 let settings = { ...DEFAULTS, ...store.get("settings", {}) };
@@ -56,8 +56,27 @@ function shuffle(arr) { const a = [...arr]; for (let i = a.length - 1; i > 0; i-
 const todayUTC = () => new Date().toISOString().slice(0, 10);
 
 // ---------- data ----------
-let SHIPS = [], BUILD = "";
-const byId = new Map();
+let ALL = [], HULLS = {}, BUILD = "";
+const byId = new Map(); // every id, both real ships and collapsed "h:<hull>" entries
+const LISTS = {};
+// "base": one entry per hull (variants sharing a silhouette collapse to the hull name); "all": every ship.
+function listFor(variants) {
+  const key = variants === "all" ? "all" : "base";
+  if (LISTS[key]) return LISTS[key];
+  if (key === "all") return (LISTS.all = ALL);
+  const groups = {};
+  for (const x of ALL) (groups[x.hull || x.id] ||= []).push(x);
+  const out = [];
+  for (const [k, g] of Object.entries(groups)) {
+    const h = HULLS[k];
+    if (!h || g.length < 2) { out.push(...g); continue; }
+    const rep = g.find((x) => x.id === h.rep) || g[0];
+    const withCap = g.find((x) => x.cap);
+    out.push({ ...rep, id: "h:" + k, img: rep.id, capImg: withCap?.id, cap: !!withCap, name: h.name, variants: g.map((x) => x.name) });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  return (LISTS.base = out);
+}
 
 function fmtHint(ship, key) {
   switch (key) {
@@ -91,7 +110,7 @@ function show(name) {
 
 // ---------- pool ----------
 function eligible(s = settings) {
-  return SHIPS.filter((x) => (s.ground || !x.ground) && !s.mfrOff.includes(x.mfr) && (s.style !== "cap" || x.cap));
+  return listFor(s.variants).filter((x) => (s.ground || !x.ground) && !s.mfrOff.includes(x.mfr) && (s.style !== "cap" || x.cap));
 }
 function poolFor(mode, s) {
   const base = eligible(s);
@@ -100,7 +119,7 @@ function poolFor(mode, s) {
 }
 
 function imgSrc(ship, style, view) {
-  return style === "cap" ? `caps/${ship.id}.webp` : `ships/${ship.id}/${view}_${style}.webp`;
+  return style === "cap" ? `caps/${ship.capImg || ship.id}.webp` : `ships/${ship.img || ship.id}/${view}_${style}.webp`;
 }
 
 // ---------- menu ----------
@@ -119,7 +138,7 @@ function describeSettings(s) {
 }
 function renderMenu() {
   const n = eligible().length;
-  $("#active-settings").innerHTML = `${n} ships in pool. ${describeSettings(settings)}`;
+  $("#active-settings").innerHTML = `${n} ${settings.variants === "all" ? "ships (all variants)" : "hulls"} in pool. ${describeSettings(settings)}`;
   const need = +settings.choices;
   $$(".mode").forEach((b) => {
     const m = b.dataset.mode;
@@ -203,7 +222,7 @@ function similarity(a, b) {
 function chooseDistractors(target, n) {
   const s = run.s;
   // Wrong answers come from every ship (not just the pool), so small pools still get 4–8 options.
-  const all = SHIPS.filter((x) => x.id !== target.id && (s.ground || !x.ground));
+  const all = listFor(s.variants).filter((x) => x.id !== target.id && (s.ground || !x.ground));
   const out = [], fams = new Set([target.family]);
   const take = (x) => { if (out.length < n && !out.includes(x)) { out.push(x); fams.add(x.family); } };
   if (s.lookalikes === "variants") {
@@ -377,7 +396,8 @@ function answer(id) {
   v.className = "verdict " + (ok ? "good" : "bad");
   v.textContent = ok ? `Correct · +${pts}` : id === null ? (elapsed >= +s.timer && +s.timer ? "Time out" : "Skipped") : "Wrong";
   $("#reveal-name").textContent = t.name;
-  $("#reveal-meta").textContent = [t.mfr, fmtHint(t, "role"), fmtHint(t, "size"), `crew ${fmtHint(t, "crew")}`].join(" · ");
+  $("#reveal-meta").textContent = [t.mfr, fmtHint(t, "role"), fmtHint(t, "size"), `crew ${fmtHint(t, "crew")}`].join(" · ")
+    + (Array.isArray(t.variants) ? `\nVariants: ${t.variants.join(", ")}` : "");
   $("#reveal-views").replaceChildren(...VIEWS.map((vw) => {
     const f = document.createElement("figure");
     const im = document.createElement("img"); im.src = imgSrc(t, "holo", vw); im.alt = `${t.name} ${VIEW_LABEL[vw]}`; im.loading = "lazy";
@@ -492,10 +512,11 @@ function renderStudy() {
     const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = x.name;
     const st = stats[x.id];
     const sm = document.createElement("small");
-    sm.textContent = `${fmtHint(x, "role")}${st ? ` · ${st.right}/${st.seen}` : ""}`;
+    sm.textContent = `${fmtHint(x, "role")}${Array.isArray(x.variants) ? ` · ${x.variants.length} variants` : ""}${st ? ` · ${st.right}/${st.seen}` : ""}`;
+    if (Array.isArray(x.variants) && !$("#study-hide").checked) card.title = x.variants.join("\n");
     cap.append(nm, sm);
     card.append(pic, cap);
-    card.title = "Click: next angle / show name";
+    if (!card.title) card.title = "Click: next angle / show name";
     card.addEventListener("click", () => {
       card.classList.add("peek");
       if (style === "cap") return;
@@ -513,6 +534,7 @@ function renderSettings() {
     if (el.type === "checkbox") el.checked = !!settings[el.name];
     else el.value = settings[el.name];
   }
+  const SHIPS = listFor(settings.variants);
   const caps = SHIPS.filter((x) => x.cap).length;
   f.elements.style.querySelector('option[value="cap"]').textContent = `Real in-game caps only (${caps})`;
   const mfrs = [...new Set(SHIPS.map((x) => x.mfr))].sort();
@@ -542,7 +564,7 @@ function bindSettings() {
     saveSettings();
   });
   $("#mfr-all").onclick = () => { settings.mfrOff = []; saveSettings(); renderSettings(); };
-  $("#mfr-none").onclick = () => { settings.mfrOff = [...new Set(SHIPS.map((x) => x.mfr))]; saveSettings(); renderSettings(); };
+  $("#mfr-none").onclick = () => { settings.mfrOff = [...new Set(ALL.map((x) => x.mfr))]; saveSettings(); renderSettings(); };
   $("#btn-reset").onclick = () => {
     if (!$("#btn-reset").dataset.armed) { $("#btn-reset").dataset.armed = "1"; $("#btn-reset").textContent = "Click again to wipe"; return; }
     stats = {}; store.set("stats", stats);
@@ -589,15 +611,16 @@ async function init() {
   try {
     const res = await fetch("data/ships.json");
     const data = await res.json();
-    SHIPS = Array.isArray(data.ships) ? data.ships : [];
+    ALL = Array.isArray(data.ships) ? data.ships : [];
+    HULLS = data.hulls && typeof data.hulls === "object" ? data.hulls : {};
     BUILD = data.build || "";
   } catch (err) {
     console.error(err);
     $("#data-meta").textContent = "Could not load ship data.";
     return;
   }
-  SHIPS.forEach((x) => byId.set(x.id, x));
-  $("#data-meta").textContent = `${SHIPS.length} ships · game build ${BUILD}`;
+  [...ALL, ...listFor("base")].forEach((x) => byId.set(x.id, x));
+  $("#data-meta").textContent = `${listFor("base").length} hulls · ${ALL.length} ships with variants · game build ${BUILD}`;
   $("#foot-build").textContent = `game build ${BUILD}`;
   show("menu");
 }
