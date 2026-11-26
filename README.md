@@ -1,6 +1,7 @@
-# Who's That Ship?
+# Tally
 
-Star Citizen ship-ID trainer: name the ship from its silhouette or target hologram.
+Star Citizen ship-ID trainer: name the ship from its silhouette or target hologram (pilot brevity: "tally" = eyes on the bogey).
+Live at https://tally.starorg.tools
 Static site in `site/`, deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ## Modes

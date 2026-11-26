@@ -1,4 +1,4 @@
-// Who's That Ship? — Star Citizen silhouette / hologram quiz. No build step, no deps.
+// Tally — Star Citizen ship ID trainer (silhouettes / target holograms). No build step, no deps.
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
@@ -379,7 +379,7 @@ function endRun() {
   const share = $("#res-share"), copy = $("#btn-copy");
   if (run.mode === "daily") {
     if (!run.dailyPlayed) store.set("daily", { date: todayUTC(), right, score: run.score });
-    const text = `Who's That Ship? Daily ${todayUTC()}\n${right}/10 · ${run.score} pts\n${run.log.map((l) => (l.ok ? (l.hints ? "🟨" : "🟩") : "🟥")).join("")}\n${location.href.split("#")[0]}`;
+    const text = `Tally Daily ${todayUTC()}\n${right}/10 · ${run.score} pts\n${run.log.map((l) => (l.ok ? (l.hints ? "🟨" : "🟩") : "🟥")).join("")}\n${location.href.split("#")[0]}`;
     share.textContent = text; share.hidden = false; copy.hidden = false;
     copy.onclick = () => navigator.clipboard?.writeText(text).then(() => { copy.textContent = "Copied"; }, () => {});
     copy.textContent = "Copy result";
