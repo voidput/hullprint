@@ -22,7 +22,7 @@ const DEFAULTS = {
   style: "holo", view: "iso", tint: "red",
   blur: false, tiny: false, spin: false, pixel: false, fragment: false, flash: false,
   lookalikes: "random", choices: "4", timer: "0", variants: "base",
-  ground: false, weighted: true, mfrOff: [],
+  ground: false, weighted: true, mfrOff: [], tricky: "off",
 };
 let settings = { ...DEFAULTS, ...store.get("settings", {}) };
 const DAILY_SETTINGS = { ...DEFAULTS, view: "random", lookalikes: "similar", weighted: false, tint: settings.tint };
@@ -30,8 +30,13 @@ const DAILY_SETTINGS = { ...DEFAULTS, view: "random", lookalikes: "similar", wei
 const MOD_MULT = { blur: 1.3, tiny: 1.3, spin: 1.3, pixel: 1.3, fragment: 1.5, flash: 1.5 };
 const LOOK_MULT = { random: 1, similar: 1.3, variants: 1.6 };
 const CHOICE_MULT = { 4: 1, 6: 1.15, 8: 1.3 };
-const VIEWS = ["iso", "side", "top", "front"];
-const VIEW_LABEL = { iso: "3/4", side: "Side", top: "Top", front: "Front" };
+const VIEWS = ["iso", "side", "top", "front", "head", "head_lo", "fq_hi", "fq_lo", "rq", "rq_lo", "rear", "belly"];
+const VIEW_LABEL = { iso: "3/4", side: "Side", top: "Top", front: "Front", head: "Head-on", head_lo: "Head-on low",
+  fq_hi: "Front high", fq_lo: "Front low", rq: "Rear 3/4", rq_lo: "Rear low", rear: "Rear", belly: "Belly" };
+// "radar": a contact closing on you, nose-on; "oblique": off-axis quarters; "random": any angle
+const VIEW_GROUPS = { radar: ["front", "head", "head_lo"], oblique: ["iso", "fq_hi", "fq_lo", "rq", "rq_lo"], random: VIEWS };
+const REVEAL_VIEWS = ["iso", "head", "side", "top", "rq", "belly"];
+const pickView = (v) => (VIEW_GROUPS[v] ? pick(VIEW_GROUPS[v]) : v);
 const HINTS = ["mfr", "role", "size", "crew", "cs"];
 const TINTS = { red: [1, .33, .3], cyan: [.35, .78, 1], green: [.38, .92, .58], white: [1, 1, 1], shadow: [0, 0, 0] };
 
@@ -71,7 +76,7 @@ function listFor(variants) {
     if (!h || g.length < 2) { out.push(...g); continue; }
     const rep = g.find((x) => x.id === h.rep) || g[0];
     const withCap = g.find((x) => x.cap);
-    out.push({ ...rep, id: "h:" + k, img: rep.id, capImg: withCap?.id, cap: !!withCap, name: h.name, variants: g.map((x) => x.name) });
+    out.push({ ...rep, id: "h:" + k, img: rep.id, capImg: withCap?.id, cap: !!withCap, name: h.name, variants: g.map((x) => x.name), members: g.map((x) => x.id) });
   }
   out.sort((a, b) => a.name.localeCompare(b.name));
   return (LISTS.base = out);
@@ -107,6 +112,44 @@ function show(name) {
   window.scrollTo(0, 0);
 }
 
+// ---------- twins (scripts/shape_sim.py): closest outlines per ship, and which ones render as the same image ----------
+let TWINS = {};
+const TRICKY_P = { off: 0, some: 0.25, often: 0.6 };
+const TRICKY_ORDER = ["off", "some", "often"];
+const looksSame = (a, b) => (TWINS[a] || []).some(([id, , same]) => id === b && same) || (TWINS[b] || []).some(([id, , same]) => id === a && same);
+const shipIdsOf = (e) => e.members || [e.img || e.id];
+/** Entries of `list` whose outline is closest to `target`, best first: [{entry, sim, same}] (same = identical render). */
+function twinEntries(target, list) {
+  const byShip = new Map();
+  for (const e of list) for (const id of shipIdsOf(e)) byShip.set(id, e);
+  const best = new Map();
+  for (const src of shipIdsOf(target)) for (const [id, sim, same] of TWINS[src] || []) {
+    const e = byShip.get(id);
+    if (!e || e === target) continue;
+    const prev = best.get(e);
+    if (!prev || sim > prev.sim) best.set(e, { entry: e, sim, same: !!same });
+  }
+  return [...best.values()].sort((a, b) => b.sim - a.sim);
+}
+/** A tricky round: a ship with at least one close twin that does NOT render the same; options are those twins. */
+function trickyRound(n, s) {
+  const all = listFor("all").filter((x) => !x.ground && !s.mfrOff.includes(x.mfr));
+  const candidates = all.filter((x) => twinEntries(x, all).some((t) => !t.same && t.sim >= 0.75));
+  if (!candidates.length) return null;
+  const target = pick(candidates);
+  const opts = [target];
+  for (const t of twinEntries(target, all)) {
+    if (opts.length >= n) break;
+    if (t.same || t.sim < 0.6 || opts.some((o) => o === t.entry || looksSame(shipIdsOf(o)[0], shipIdsOf(t.entry)[0]))) continue;
+    opts.push(t.entry);
+  }
+  for (const x of shuffle(all)) {
+    if (opts.length >= n) break;
+    if (!opts.includes(x) && !opts.some((o) => looksSame(o.id, x.id) || o.family === x.family)) opts.push(x);
+  }
+  return { target, options: shuffle(opts) };
+}
+
 // ---------- pool ----------
 function eligible(s = settings) {
   return listFor(s.variants).filter((x) => (s.ground || !x.ground) && !s.mfrOff.includes(x.mfr) && (s.style !== "cap" || x.cap));
@@ -131,9 +174,10 @@ function describeSettings(s) {
     s.lookalikes !== "random" ? `<b>${s.lookalikes}</b> wrong answers` : "random wrong answers",
     s.timer !== "0" ? `${s.timer} s timer` : "no timer",
     mods.length ? `hard: <b>${mods.join(", ")}</b>` : "no hard modifiers",
+    s.tricky !== "off" ? `<b>${s.tricky === "often" ? "frequent" : "some"} tricky contacts</b>` : "",
     `×${multiplier(s).toFixed(2)} score`,
   ];
-  return parts.join(" · ");
+  return parts.filter(Boolean).join(" · ");
 }
 function renderMenu() {
   const n = eligible().length;
@@ -186,11 +230,11 @@ function multiplier(s) {
 const RAMP = [
   { timer: 20 },
   { timer: 15, lookalikes: "similar" },
-  { timer: 12, choices: 6, view: "random" },
-  { timer: 10, spin: true },
-  { timer: 8, choices: 8, tiny: true },
+  { timer: 12, choices: 6, view: "oblique" },
+  { timer: 10, spin: true, tricky: "some" },
+  { timer: 8, choices: 8, tiny: true, view: "random" },
   { timer: 7, blur: true },
-  { timer: 6, lookalikes: "variants", fragment: true },
+  { timer: 6, lookalikes: "variants", fragment: true, tricky: "often" },
   { timer: 5, pixel: true },
 ];
 const HITS_PER_LEVEL = 5;
@@ -200,8 +244,9 @@ function ramped(base, level) {
   for (const step of RAMP.slice(0, level)) {
     if (step.timer) s.timer = String(+s.timer ? Math.min(+s.timer, step.timer) : step.timer);
     if (step.choices) s.choices = String(Math.max(+s.choices, step.choices));
+    if (step.tricky && TRICKY_ORDER.indexOf(step.tricky) > TRICKY_ORDER.indexOf(s.tricky)) s.tricky = step.tricky;
     if (step.lookalikes && LOOK_ORDER.indexOf(step.lookalikes) > LOOK_ORDER.indexOf(s.lookalikes)) s.lookalikes = step.lookalikes;
-    if (step.view && s.view === "iso") s.view = step.view;
+    if (step.view && (s.view === "iso" || s.view === "oblique")) s.view = step.view; // keep a view the player picked on purpose
     for (const k of Object.keys(MOD_MULT)) if (step[k]) s[k] = true;
   }
   return s;
@@ -212,7 +257,8 @@ function rampNote(prev, cur) {
   if (cur.timer !== prev.timer) out.push(`${cur.timer} s timer`);
   if (cur.choices !== prev.choices) out.push(`${cur.choices} choices`);
   if (cur.lookalikes !== prev.lookalikes) out.push(cur.lookalikes === "variants" ? "same-family wrong answers" : "lookalike wrong answers");
-  if (cur.view !== prev.view) out.push("random angles");
+  if (cur.tricky !== prev.tricky) out.push(cur.tricky === "often" ? "frequent tricky contacts" : "tricky contacts");
+  if (cur.view !== prev.view) out.push(cur.view === "random" ? "any angle" : "off-axis angles");
   for (const k in MOD_NAME) if (cur[k] && !prev[k]) out.push(MOD_NAME[k]);
   return out.join(", ");
 }
@@ -230,6 +276,7 @@ function startRun(mode) {
   };
   $("#h-lives-cell").hidden = run.lives === Infinity;
   $("#h-level-cell").hidden = mode !== "endless";
+  $("#btn-end").hidden = mode !== "endless";
   $("#h-best").textContent = scores.best(mode);
   show("game");
   nextRound();
@@ -268,8 +315,9 @@ function chooseDistractors(target, n) {
   if (s.lookalikes === "random") ordered = shuffle(rest);
   else {
     // closest 12 by size/career/role/length, shuffled so it is not always the same three
-    ordered = [...rest].sort((a, b) => similarity(target, a) - similarity(target, b));
-    ordered = [...shuffle(ordered.slice(0, 12)), ...ordered.slice(12)];
+    const shape = twinEntries(target, all).filter((t) => !t.same && !fams.has(t.entry.family) && t.sim >= 0.6).map((t) => t.entry);
+    const heur = [...rest].sort((a, b) => similarity(target, a) - similarity(target, b)).filter((x) => !shape.includes(x));
+    ordered = [...shuffle(shape.slice(0, 6)), ...shuffle(heur.slice(0, 12)), ...heur.slice(12)];
   }
   for (const x of ordered) { if (out.length >= n) break; if (!fams.has(x.family)) take(x); }
   for (const x of shuffle(all)) take(x); // tiny pools: relax family rule
@@ -291,18 +339,19 @@ function nextRound() {
     $("#h-level").textContent = run.level;
   }
   const s = run.cur;
-  const target = chooseTarget();
-  run.used.add(target.id);
   const n = +s.choices;
-  const options = shuffle([target, ...chooseDistractors(target, n - 1)]);
+  const tr = run.mode !== "daily" && rng() < (TRICKY_P[s.tricky] || 0) ? trickyRound(n, s) : null;
+  const target = tr ? tr.target : chooseTarget();
+  run.used.add(target.id);
+  const options = tr ? tr.options : shuffle([target, ...chooseDistractors(target, n - 1)]);
   let style = s.style;
   if (style === "mixed") style = target.cap && rng() < 0.34 ? "cap" : pick(["sil", "holo"]);
-  const view = s.view === "random" ? pick(VIEWS) : s.view;
-  round = { target, options, style, view, hints: 0, answered: false, t0: 0 };
+  const view = pickView(s.view);
+  round = { target, options, style, view, hints: 0, answered: false, t0: 0, tricky: !!tr };
 
   $("#h-round").textContent = run.rounds === Infinity ? run.round : `${run.round}/${run.rounds}`;
   updateHud();
-  $("#target-label").textContent = "UNKNOWN CONTACT";
+  $("#target-label").textContent = tr ? "⚠ TRICKY CONTACT" : "UNKNOWN CONTACT";
   $("#reveal").hidden = true;
   $("#btn-next").hidden = true;
   $("#btn-hint").disabled = false;
@@ -333,7 +382,7 @@ function loadImage(ship, style, view, s) {
   const token = {};
   round.token = token;
   img.onload = () => {
-    if (round.token !== token) return;
+    if (round?.token !== token) return;
     const tf = [];
     if (s.spin) tf.push(`rotate(${Math.floor(rng() * 360)}deg)`, `scaleX(${rng() < .5 ? -1 : 1})`);
     if (s.tiny) tf.push("scale(.32)");
@@ -360,10 +409,10 @@ function loadImage(ship, style, view, s) {
     }
     img.style.opacity = "1";
     round.t0 = performance.now();
-    if (s.flash) setTimeout(() => { if (round.token === token && !round.answered) $("#flash-cover").hidden = false; }, 1200);
+    if (s.flash) setTimeout(() => { if (round?.token === token && !round.answered) $("#flash-cover").hidden = false; }, 1200);
     startTimer(+s.timer);
   };
-  img.onerror = () => { if (round.token === token) { console.warn("missing image", img.src); nextRoundSilently(); } };
+  img.onerror = () => { if (round?.token === token) { console.warn("missing image", img.src); nextRoundSilently(); } };
   img.src = imgSrc(ship, style, view);
 }
 function nextRoundSilently() { run.round--; nextRound(); }
@@ -418,7 +467,7 @@ function answer(id) {
     run.streak++;
     run.maxStreak = Math.max(run.maxStreak, run.streak);
     const speed = +s.timer ? 1 + 0.5 * Math.max(0, 1 - elapsed / +s.timer) : 1;
-    pts = Math.round(100 * multiplier(s) * Math.max(0.2, 1 - 0.2 * round.hints) * speed + Math.min(100, 10 * (run.streak - 1)));
+    pts = Math.round(100 * multiplier(s) * (round.tricky ? 1.5 : 1) * Math.max(0.2, 1 - 0.2 * round.hints) * speed + Math.min(100, 10 * (run.streak - 1)));
     run.score += pts;
   } else {
     run.streak = 0;
@@ -444,7 +493,7 @@ function answer(id) {
   $("#reveal-name").textContent = t.name;
   $("#reveal-meta").textContent = [t.mfr, fmtHint(t, "role"), fmtHint(t, "size"), `crew ${fmtHint(t, "crew")}`].join(" · ")
     + (Array.isArray(t.variants) ? `\nVariants: ${t.variants.join(", ")}` : "");
-  $("#reveal-views").replaceChildren(...VIEWS.map((vw) => {
+  $("#reveal-views").replaceChildren(...REVEAL_VIEWS.map((vw) => {
     const f = document.createElement("figure");
     const im = document.createElement("img"); im.src = imgSrc(t, "holo", vw); im.alt = `${t.name} ${VIEW_LABEL[vw]}`; im.loading = "lazy";
     const c = document.createElement("figcaption"); c.textContent = VIEW_LABEL[vw];
@@ -548,7 +597,7 @@ function renderStudy() {
   grid.replaceChildren(...list.map((x) => {
     const card = document.createElement("button");
     card.className = "card"; card.type = "button";
-    let vi = VIEWS.indexOf(settings.view === "random" ? "iso" : settings.view);
+    let vi = Math.max(0, VIEWS.indexOf(VIEW_GROUPS[settings.view] ? VIEW_GROUPS[settings.view][0] : settings.view));
     const pic = document.createElement("div"); pic.className = "pic";
     const im = document.createElement("img"); im.loading = "lazy"; im.alt = x.name;
     im.src = imgSrc(x, style, VIEWS[vi]);
@@ -629,6 +678,8 @@ function bind() {
   });
   $("#btn-hint").onclick = hint;
   $("#btn-skip").onclick = () => answer(null);
+  // Endless only: bank the score now. An unanswered contact is dropped, not counted as a miss.
+  $("#btn-end").onclick = () => { if (run && run.mode === "endless") { stopTimer(); round = null; endRun(); } };
   $("#btn-next").onclick = nextRound;
   $("#btn-again").onclick = () => startRun(run.mode);
   $("#btn-clear-board").onclick = () => {
@@ -659,6 +710,7 @@ async function init() {
     const data = await res.json();
     ALL = Array.isArray(data.ships) ? data.ships : [];
     HULLS = data.hulls && typeof data.hulls === "object" ? data.hulls : {};
+    try { const t = await (await fetch("data/twins.json")).json(); TWINS = t && typeof t.twins === "object" ? t.twins : {}; } catch { TWINS = {}; }
     BUILD = data.build || "";
   } catch (err) {
     console.error(err);
@@ -671,5 +723,6 @@ async function init() {
   show("menu");
 }
 // headless tests read the live round (?e2e)
-if (new URLSearchParams(location.search).has("e2e")) window.__round = () => round && { target: round.target.id, n: round.options.length, timer: run.cur.timer, level: run.level };
+if (new URLSearchParams(location.search).has("e2e")) window.__round = () => round && { target: round.target.id, n: round.options.length, timer: run.cur.timer, level: run.level, tricky: round.tricky, opts: round.options.map((o) => o.id) };
+if (new URLSearchParams(location.search).has("e2e")) window.__twins = () => TWINS;
 init();

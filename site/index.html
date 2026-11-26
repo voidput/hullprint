@@ -83,6 +83,7 @@
 
       <div class="actions">
         <button class="ghost" id="btn-hint">Hint <kbd>H</kbd></button>
+        <button class="ghost danger" id="btn-end" hidden>End run</button>
         <button class="ghost" id="btn-skip">Skip <kbd>S</kbd></button>
         <button class="primary" id="btn-next" hidden>Next <kbd>Enter</kbd></button>
       </div>
@@ -174,7 +175,9 @@
               <option value="side">Side</option>
               <option value="top">Top</option>
               <option value="front">Front (hard)</option>
-              <option value="random">Random</option>
+              <option value="radar">Radar ID: head-on contacts</option>
+              <option value="oblique">Oblique: random off-axis</option>
+              <option value="random">Random: any of 12 angles</option>
             </select>
           </label>
           <label>Tint
@@ -201,6 +204,13 @@
               <option value="random">Random ships</option>
               <option value="similar">Lookalikes: same size / career (×1.3)</option>
               <option value="variants">Variants too: same hull family (×1.6)</option>
+            </select>
+          </label>
+          <label>Tricky contacts
+            <select name="tricky">
+              <option value="off">Off</option>
+              <option value="some">Some (1 in 4)</option>
+              <option value="often">Often</option>
             </select>
           </label>
           <label>Choices

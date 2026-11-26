@@ -42,10 +42,20 @@ radius = size.length / 2
 # StarBreaker GLB after Blender's glTF import: nose points -Y, up is +Z (verified on test renders).
 NOSE = Vector((0, -1, 0))
 VIEWS = {
-    "iso": Vector((-0.55, -0.75, 0.38)),   # front-left, slightly above
-    "side": Vector((-1, 0, 0)),             # port side
+    "iso": Vector((-0.55, -0.75, 0.38)),    # front-left, slightly above (target hologram cam)
+    "side": Vector((-1, 0, 0)),              # port side
     "top": Vector((0, 0, 1)),
     "front": NOSE,
+    # Radar ID: nearly head-on, the way a contact closes on you.
+    "head": Vector((-0.12, -1, 0.1)),
+    "head_lo": Vector((0.15, -1, -0.22)),
+    # Obliques
+    "fq_hi": Vector((0.5, -0.6, 0.62)),      # front-right, steep from above
+    "fq_lo": Vector((-0.6, -0.65, -0.42)),   # front-left from below
+    "rq": Vector((-0.6, 0.7, 0.35)),         # rear-left quarter
+    "rq_lo": Vector((0.65, 0.6, -0.4)),      # rear-right from below
+    "rear": Vector((0.1, 1, 0.12)),
+    "belly": Vector((0.05, -0.15, -1)),
 }
 
 cam_data = bpy.data.cameras.new("cam")
@@ -73,7 +83,7 @@ sh.show_shadows = False
 def aim(direction):
     d = direction.normalized()
     cam.location = center + d * radius * 3
-    up = Vector((0, 0, 1)) if abs(d.z) < 0.99 else -NOSE
+    up = Vector((0, 0, 1)) if abs(d.z) < 0.95 else -NOSE
     rot = (-d).to_track_quat("-Z", "Y")
     # to_track_quat with Y-up can roll; rebuild from look + up to keep the horizon level.
     z = d
@@ -89,7 +99,10 @@ def aim(direction):
     cam_data.ortho_scale = max(max(us) - min(us), max(vs) - min(vs)) * 1.06
 
 
-for view, d in VIEWS.items():
+import os
+only = [v for v in VIEWS if not os.path.exists(f"{out}/{v}_holo.png")] if "--missing" in argv else list(VIEWS)
+for view in only:
+    d = VIEWS[view]
     aim(d)
     # Silhouette: flat white mask.
     sh.light = "FLAT"
