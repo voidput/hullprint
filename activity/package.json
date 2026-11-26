@@ -1,0 +1,22 @@
+{
+  "name": "hullprint-party",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Hullprint Party: multiplayer Star Citizen ship-ID Discord Activity",
+  "scripts": {
+    "dev": "concurrently -k -n server,client \"node --watch server/index.js\" \"vite\"",
+    "build": "vite build",
+    "start": "NODE_ENV=production node server/index.js",
+    "test": "node --test server/*.test.js"
+  },
+  "dependencies": {
+    "@discord/embedded-app-sdk": "^2.4.0",
+    "express": "^5.1.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "vite": "^7.1.12"
+  }
+}

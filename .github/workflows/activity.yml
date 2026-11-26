@@ -1,0 +1,27 @@
+name: Activity CI
+on:
+  push:
+    paths: ["activity/**", "site/data/**", ".github/workflows/activity.yml"]
+  pull_request:
+    paths: ["activity/**", "site/data/**", ".github/workflows/activity.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: activity
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: activity/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_DISCORD_CLIENT_ID: "000000000000000000"
