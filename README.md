@@ -30,6 +30,8 @@ Needs `../sc-ship-models` (GLBs exported from the game with StarBreaker), `../sc
 ```bash
 JOBS=4 scripts/render_all.sh                 # Blender: GLB -> .tmp/renders/<entity>/<view>_<style>.png
 uv run --no-project scripts/build_data.py    # -> site/ships/*.webp, site/caps/*.webp, site/data/ships.json
+# Idris-M: both GLB importers fail, so render its STL (Y-up) instead:
+#   blender -b -P scripts/render_ships.py -- ../sc-ship-models/models/stl/AEGS_Idris_M.stl .tmp/renders/AEGS_Idris_M 512 yup
 python3 -m http.server -d site 8000          # local preview
 ```
 

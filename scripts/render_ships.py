@@ -1,4 +1,6 @@
-# blender -b -P scripts/render_ships.py -- <in.glb> <out_dir> [res]
+# blender -b -P scripts/render_ships.py -- <in.glb|in.stl> <out_dir> [res] [yup]
+# STL input is for ships the glTF importer and trimesh both fail on (Idris-M). Pass `yup` when the
+# STL kept glTF's Y-up axes (sc-ship-models' trimesh fallback); it is rotated to Blender's Z-up.
 # Render one ship GLB into 2D quiz images (no 3D geometry leaves this machine):
 #   <out_dir>/<view>_sil.png   flat white mask on transparent (silhouette)
 #   <out_dir>/<view>_holo.png  see-through shaded greyscale (in-game target hologram look)
@@ -11,7 +13,14 @@ src, out = argv[0], argv[1]
 res = int(argv[2]) if len(argv) > 2 else 640
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=src)
+if src.lower().endswith(".stl"):
+    bpy.ops.wm.stl_import(filepath=src)
+    if "yup" in argv[3:]:
+        for o in bpy.context.scene.objects:
+            o.rotation_euler[0] += math.pi / 2  # glTF (x, y, z) -> Blender (x, -z, y), as the glTF importer does
+        bpy.context.view_layer.update()
+else:
+    bpy.ops.import_scene.gltf(filepath=src)
 scene = bpy.context.scene
 
 meshes = [o for o in scene.objects if o.type == "MESH" and len(o.data.polygons) > 0]
