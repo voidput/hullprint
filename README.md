@@ -1,7 +1,7 @@
-# Tally
+# Hullprint
 
-Star Citizen ship-ID trainer: name the ship from its silhouette or target hologram (pilot brevity: "tally" = eyes on the bogey).
-Live at https://tally.starorg.tools
+Star Citizen ship-ID trainer: learn every hull's print. Name the ship from its silhouette or target hologram, and ID the bogey before it IDs you.
+Live at https://hullprint.starorg.tools
 Static site in `site/`, deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ## Modes
