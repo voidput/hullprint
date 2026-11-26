@@ -36,66 +36,106 @@ MFR = {
     "misc": "MISC", "mrai": "Mirai", "orig": "Origin Jumpworks", "rsi": "Roberts Space Industries",
     "tmbl": "Tumbril", "vncl": "Vanduul", "xnaa": "Aopoa",
 }
-# Same-hull groups the "second token" rule misses. Distractors avoid the answer's family
-# unless the "variants" hard setting is on.
-FAMILY_OVERRIDE = {
-    "ORIG_100i": "ORIG_100", "ORIG_125a": "ORIG_100", "ORIG_135c": "ORIG_100",
-    "ORIG_300i": "ORIG_300", "ORIG_315p": "ORIG_300", "ORIG_325a": "ORIG_300", "ORIG_350r": "ORIG_300",
-    "KRIG_L21_Wolf": "KRIG_Wolf", "KRIG_L22_AlphaWolf": "KRIG_Wolf",
-    "ANVL_C8_Pisces": "ANVL_Pisces", "ANVL_C8R_Pisces": "ANVL_Pisces", "ANVL_C8X_Pisces_Expedition": "ANVL_Pisces",
-    "ANVL_Lightning_F8": "ANVL_Lightning", "ANVL_Lightning_F8C": "ANVL_Lightning",
-    "ARGO_MPUV": "ARGO_MPUV", "ARGO_MPUV_Transport": "ARGO_MPUV", "ARGO_MPUV_1T": "ARGO_MPUV",
-}
+# ---------- hull lines (ported from rsi-plus src/lib/items.ts: family / line / familyLabel) ----------
+# family = first word of the name (manufacturer dropped) that is a whole ship name on its own, skipping generic words
+#          and model codes (F7C, A2, C8R): "F7C-M Super Hornet Mk II" -> hornet, "L-22 Alpha Wolf" -> wolf.
+# line   = family + mark: "Constellation Mk IV Aquila" -> constellation mk iv, "... Mk V Centaurus" -> constellation mk v.
+# A line with 2+ ships collapses to one quiz answer in "Base hull only" mode. `family` also keeps lookalike
+# distractors off the answer's own family unless the "variants" hard setting is on.
+MFR_PREFIX = re.compile(r"^(Aegis|Anvil|Aopoa|Argo|Banu|C\.O\.|Crusader|Drake|Esperia|Gatac|Grey's|Greycat|Kruger|MISC|Mirai|Origin|RSI|Tumbril|Vanduul)\s+")
+GENERIC = set("mk ii iii iv v black red blue white green gold silver grey gray edition series paint livery skin pack "
+              "bundle the and of with for best show limited special warbond standard lti wb plus".split())
+MARK = re.compile(r"\bmk (iv|iii|ii|i|v)\b")
+# Model lines sold as one (rsi-plus SERIES): first-word regex -> family key, display label.
+SERIES = [(re.compile(r"^1\d\d[a-z]$"), "100 series", "100 Series"),
+          (re.compile(r"^3\d\d[a-z]$"), "300 series", "300 Series"),
+          (re.compile(r"^(mtc|mdc|mxc)$"), "m series", "M-Series")]
+# Families whose letter-suffixed members are different hulls, not variants: Hull A / B / C differ in size and shape.
+LETTER_HULLS = {"hull"}
 
 
-# Hulls: variants that share one silhouette collapse to a single quiz entry in "Base hull only" mode.
-# Key = family unless HULL_SPLIT says otherwise; value = (display name, representative entity).
-HULL_SPLIT = {
-    "ANVL_Hornet": lambda e: "ANVL_Hornet_Mk2" if "Mk2" in e else "ANVL_Hornet",
-    "RSI_Aurora": lambda e: "RSI_Aurora_Mk2" if e.endswith("Mk2") else "RSI_Aurora",
-    "RSI_Constellation": lambda e: e if "Mk5" in e else "RSI_Constellation",
-    "MISC_Hull": lambda e: e,  # A/B/C differ in length enough to tell apart
-}
-HULLS = {
-    "AEGS_Avenger": ("Aegis Avenger", "AEGS_Avenger_Titan"), "AEGS_Gladius": ("Aegis Gladius", "AEGS_Gladius"),
-    "AEGS_Idris": ("Aegis Idris", "AEGS_Idris_P"), "AEGS_Sabre": ("Aegis Sabre", "AEGS_Sabre"),
-    "AEGS_Vanguard": ("Aegis Vanguard", "AEGS_Vanguard"), "ANVL_Ballista": ("Anvil Ballista", "ANVL_Ballista"),
-    "ANVL_Carrack": ("Anvil Carrack", "ANVL_Carrack"),
-    "ANVL_Hornet": ("Anvil F7 Hornet Mk I", "ANVL_Hornet_F7C"), "ANVL_Hornet_Mk2": ("Anvil F7 Hornet Mk II", "ANVL_Hornet_F7C_Mk2"),
-    "ANVL_Lightning": ("Anvil F8 Lightning", "ANVL_Lightning_F8"), "ANVL_Pisces": ("Anvil C8 Pisces", "ANVL_C8_Pisces"),
-    "ANVL_Terrapin": ("Anvil Terrapin", "ANVL_Terrapin"), "ARGO_MPUV": ("Argo MPUV", "ARGO_MPUV"),
-    "CNOU_Mustang": ("C.O. Mustang", "CNOU_Mustang_Alpha"), "CRUS_Spirit": ("Crusader Spirit", "CRUS_Spirit_C1"),
-    "CRUS_Starfighter": ("Crusader Ares Star Fighter", "CRUS_Starfighter_Ion"),
-    "CRUS_Starlifter": ("Crusader Hercules Starlifter", "CRUS_Starlifter_C2"),
-    "DRAK_Cutlass": ("Drake Cutlass", "DRAK_Cutlass_Black"), "DRAK_Cutter": ("Drake Cutter", "DRAK_Cutter"),
-    "DRAK_Dragonfly": ("Drake Dragonfly", "DRAK_Dragonfly"), "DRAK_Golem": ("Drake Golem", "DRAK_Golem"),
-    "DRAK_Ironclad": ("Drake Ironclad", "DRAK_Ironclad"), "ESPR_Prowler": ("Esperia Prowler", "ESPR_Prowler"),
-    "ESPR_Talon": ("Esperia Talon", "ESPR_Talon"), "GRIN_ROC": ("Greycat ROC", "GRIN_ROC"),
-    "KRIG_Wolf": ("Kruger Wolf", "KRIG_L21_Wolf"), "MISC_Freelancer": ("MISC Freelancer", "MISC_Freelancer"),
-    "MISC_Fury": ("Mirai Fury", "MISC_Fury"), "MISC_Razor": ("Mirai Razor", "MISC_Razor"),
-    "MISC_Reliant": ("MISC Reliant", "MISC_Reliant"), "MISC_Starfarer": ("MISC Starfarer", "MISC_Starfarer"),
-    "MISC_Starlancer": ("MISC Starlancer", "MISC_Starlancer_Max"), "MRAI_Guardian": ("Mirai Guardian", "MRAI_Guardian"),
-    "MRAI_Pulse": ("Mirai Pulse", "MRAI_Pulse"), "ORIG_100": ("Origin 100 series", "ORIG_100i"),
-    "ORIG_300": ("Origin 300 series", "ORIG_300i"), "ORIG_600i": ("Origin 600i", "ORIG_600i"),
-    "ORIG_X1": ("Origin X1", "ORIG_X1"), "RSI_Apollo": ("RSI Apollo", "RSI_Apollo_Triage"),
-    "RSI_Aurora": ("RSI Aurora Mk I", "RSI_Aurora_GS_LN"),
-    "RSI_Constellation": ("RSI Constellation Mk IV", "RSI_Constellation_Andromeda"),
-    "RSI_Scorpius": ("RSI Scorpius", "RSI_Scorpius"), "RSI_Ursa": ("RSI Ursa", "RSI_Ursa_Rover"),
-    "RSI_Zeus": ("RSI Zeus Mk II", "RSI_Zeus_ES"), "TMBL_Cyclone": ("Tumbril Cyclone", "TMBL_Cyclone"),
-    "TMBL_Storm": ("Tumbril Storm", "TMBL_Storm"), "XIAN_Nox": ("Aopoa Nox", "XIAN_Nox"),
-}
+def ship_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
 
 
-def hull(entity: str, fam: str) -> str:
-    split = HULL_SPLIT.get(fam)
-    return split(entity) if split else fam
+def bare(name: str) -> str:
+    return MFR_PREFIX.sub("", name)
 
 
-def family(entity: str) -> str:
-    if entity in FAMILY_OVERRIDE:
-        return FAMILY_OVERRIDE[entity]
-    parts = entity.split("_")
-    return "_".join(parts[:2])
+def core_tokens(name: str) -> list[str]:
+    return [t for t in ship_key(bare(name)).split()
+            if len(t) >= 3 and t not in GENERIC and not re.fullmatch(r"[a-z]\d+[a-z]?", t)]
+
+
+def family_of(name: str, bases: set[str], codes: set[str]) -> str:
+    words = ship_key(bare(name)).split()
+    first = words[0] if words else ""
+    for rx, key, _ in SERIES:
+        if rx.match(first):
+            return key
+    if first in codes:
+        return first  # "X1 Force" -> x1: a ship is called just "X1" (otherwise "force" would name its own family)
+    toks = core_tokens(name)
+    hit = next((t for t in toks if t in bases), None)
+    return hit or (toks[0] if toks else first)
+
+
+def line_of(name: str, fam: str) -> str:
+    key = ship_key(bare(name))
+    if fam in LETTER_HULLS:
+        m = re.search(rf"\b{re.escape(fam)} ([a-z])\b", key)
+        if m:
+            return f"{fam} {m.group(1)}"
+    mk = MARK.search(key)
+    return f"{fam} mk {mk.group(1)}" if mk else fam
+
+
+def line_label(line: str, members: list[dict]) -> str:
+    """Manufacturer + the run of words every member shares around the family word, plus the mark."""
+    fam, _, mk = line.partition(" mk ")
+    for _, key, label in SERIES:
+        if fam == key:
+            return f"{members[0]['name'].split()[0]} {label}"
+    word_lists = [re.split(r"[\s-]+", bare(m["name"])) for m in members]
+    first = word_lists[0]
+    keys = [ship_key(w) for w in first]
+    if fam not in keys:
+        run = [fam.title()]
+    else:
+        i = keys.index(fam)
+        shared = lambda ws: [ship_key(w) for w in ws]
+        lo, hi = i, i + 1
+        def common(a, b):
+            seq = keys[a:b]
+            return all(" ".join(seq) in " ".join(shared(ws)) for ws in word_lists[1:])
+        while lo > 0 and common(lo - 1, hi):
+            lo -= 1
+        while hi < len(first) and common(lo, hi + 1):
+            hi += 1
+        run = first[lo:hi]
+    label = " ".join(run)
+    if mk and f"mk {mk}" not in ship_key(label):
+        label += f" Mk {mk.upper()}"
+    prefix = MFR_PREFIX.match(members[0]["name"])
+    return (prefix.group(0) if prefix else "") + label
+
+
+def assign_lines(ships: list[dict]) -> dict:
+    bases = {t[0] for t in (core_tokens(s["name"]) for s in ships) if len(t) == 1}
+    codes = {ship_key(bare(s["name"])) for s in ships if not core_tokens(s["name"])}  # code-only names: X1, M80
+    for s in ships:
+        s["family"] = family_of(s["name"], bases, codes)
+        s["hull"] = line_of(s["name"], s["family"])
+    groups: dict[str, list[dict]] = {}
+    for s in ships:
+        groups.setdefault(s["hull"], []).append(s)
+    hulls = {}
+    for key, ms in groups.items():
+        if len(ms) < 2:
+            continue
+        rep = min(ms, key=lambda m: (len(bare(m["name"])), m["name"]))  # base ship: shortest name
+        hulls[key] = {"name": line_label(key, ms), "rep": rep["id"]}
+    return hulls
 
 
 def magick(src: Path, dst: Path, *args: str) -> None:
@@ -132,8 +172,6 @@ def main() -> int:
         ship = {
             "id": entity,
             "name": name,
-            "family": family(entity),
-            "hull": hull(entity, family(entity)),
             "mfr": MFR.get(code, code.upper()),
             "ground": movement != "Spaceship",
             "role": r.get("role"),
@@ -152,21 +190,7 @@ def main() -> int:
         ships.append(ship)
 
     ships.sort(key=lambda s: s["name"])
-    members: dict[str, list[str]] = {}
-    for sh in ships:
-        members.setdefault(sh["hull"], []).append(sh["id"])
-    hulls = {}
-    for key, ids in members.items():
-        if len(ids) < 2:
-            continue
-        name, rep = HULLS.get(key, (None, None))
-        if rep not in ids:
-            print(f"hull {key}: rep {rep} missing, using {ids[0]}", file=sys.stderr)
-            rep = ids[0]
-        if not name:
-            print(f"hull {key}: no display name, using {rep}", file=sys.stderr)
-            name = next(x["name"] for x in ships if x["id"] == rep)
-        hulls[key] = {"name": name, "rep": rep}
+    hulls = assign_lines(ships)
     out = SITE / "data/ships.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"build": gd.get("_build"), "ships": ships, "hulls": hulls}, separators=(",", ":")))

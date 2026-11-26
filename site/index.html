@@ -36,7 +36,7 @@
       <h1>ID the bogey before it IDs you.</h1>
       <p class="lede">Ship shapes rendered straight from the game files. Pick a mode, tune the hard settings, and see how many hulls you know.</p>
       <div class="modes">
-        <button class="mode" data-mode="endless"><span class="mode-name">Endless</span><span class="mode-desc">Three strikes. Streak counts.</span></button>
+        <button class="mode" data-mode="endless"><span class="mode-name">Endless</span><span class="mode-desc">Three strikes. Gets harder every 5 hits: a shorter timer, lookalike answers, more choices.</span></button>
         <button class="mode" data-mode="sprint"><span class="mode-name">Sprint 20</span><span class="mode-desc">Twenty contacts, best score.</span></button>
         <button class="mode" data-mode="daily"><span class="mode-name">Daily 10</span><span class="mode-desc">Same ten for everyone today. Fixed settings, shareable.</span></button>
         <button class="mode" data-mode="misses"><span class="mode-name">Drill misses</span><span class="mode-desc">Only ships you got wrong before.</span></button>
@@ -51,6 +51,7 @@
         <div class="hud-cell"><span>Round</span><b id="h-round">1</b></div>
         <div class="hud-cell"><span>Score</span><b id="h-score">0</b></div>
         <div class="hud-cell"><span>Streak</span><b id="h-streak">0</b></div>
+        <div class="hud-cell" id="h-level-cell" hidden><span>Level</span><b id="h-level">1</b></div>
         <div class="hud-cell" id="h-lives-cell"><span>Lives</span><b id="h-lives">3</b></div>
         <div class="hud-cell"><span>Best</span><b id="h-best">0</b></div>
       </div>
@@ -213,6 +214,7 @@
             <select name="timer">
               <option value="0">Off</option>
               <option value="20">20 s</option>
+              <option value="15">15 s</option>
               <option value="10">10 s</option>
               <option value="5">5 s</option>
             </select>

@@ -30,7 +30,6 @@ const DAILY_SETTINGS = { ...DEFAULTS, view: "random", lookalikes: "similar", wei
 const MOD_MULT = { blur: 1.3, tiny: 1.3, spin: 1.3, pixel: 1.3, fragment: 1.5, flash: 1.5 };
 const LOOK_MULT = { random: 1, similar: 1.3, variants: 1.6 };
 const CHOICE_MULT = { 4: 1, 6: 1.15, 8: 1.3 };
-const TIMER_MULT = { 0: 1, 20: 1.1, 10: 1.2, 5: 1.4 };
 const VIEWS = ["iso", "side", "top", "front"];
 const VIEW_LABEL = { iso: "3/4", side: "Side", top: "Top", front: "Front" };
 const HINTS = ["mfr", "role", "size", "crew", "cs"];
@@ -178,9 +177,44 @@ function renderScores() {
 // ---------- game ----------
 let run = null, round = null;
 function multiplier(s) {
-  let m = LOOK_MULT[s.lookalikes] * CHOICE_MULT[s.choices] * TIMER_MULT[s.timer];
+  let m = LOOK_MULT[s.lookalikes] * CHOICE_MULT[s.choices] * (+s.timer ? 1 + 2 / +s.timer : 1);
   for (const k in MOD_MULT) if (s[k]) m *= MOD_MULT[k];
   return m;
+}
+
+// Endless gets harder every 5 hits. Steps stack; each only ever makes the player's own settings harder.
+const RAMP = [
+  { timer: 20 },
+  { timer: 15, lookalikes: "similar" },
+  { timer: 12, choices: 6, view: "random" },
+  { timer: 10, spin: true },
+  { timer: 8, choices: 8, tiny: true },
+  { timer: 7, blur: true },
+  { timer: 6, lookalikes: "variants", fragment: true },
+  { timer: 5, pixel: true },
+];
+const HITS_PER_LEVEL = 5;
+const LOOK_ORDER = ["random", "similar", "variants"];
+function ramped(base, level) {
+  const s = { ...base };
+  for (const step of RAMP.slice(0, level)) {
+    if (step.timer) s.timer = String(+s.timer ? Math.min(+s.timer, step.timer) : step.timer);
+    if (step.choices) s.choices = String(Math.max(+s.choices, step.choices));
+    if (step.lookalikes && LOOK_ORDER.indexOf(step.lookalikes) > LOOK_ORDER.indexOf(s.lookalikes)) s.lookalikes = step.lookalikes;
+    if (step.view && s.view === "iso") s.view = step.view;
+    for (const k of Object.keys(MOD_MULT)) if (step[k]) s[k] = true;
+  }
+  return s;
+}
+function rampNote(prev, cur) {
+  const MOD_NAME = { blur: "blur", tiny: "long range", spin: "roll", pixel: "low-res", fragment: "partial contact", flash: "flash" };
+  const out = [];
+  if (cur.timer !== prev.timer) out.push(`${cur.timer} s timer`);
+  if (cur.choices !== prev.choices) out.push(`${cur.choices} choices`);
+  if (cur.lookalikes !== prev.lookalikes) out.push(cur.lookalikes === "variants" ? "same-family wrong answers" : "lookalike wrong answers");
+  if (cur.view !== prev.view) out.push("random angles");
+  for (const k in MOD_NAME) if (cur[k] && !prev[k]) out.push(MOD_NAME[k]);
+  return out.join(", ");
 }
 
 function startRun(mode) {
@@ -189,12 +223,13 @@ function startRun(mode) {
   rng = daily ? mulberry32(hashStr(todayUTC() + "|" + BUILD)) : Math.random;
   const pool = poolFor(mode, s);
   run = {
-    mode, s, pool, used: new Set(), log: [], score: 0, streak: 0, maxStreak: 0, round: 0,
+    mode, s, cur: s, level: 0, pool, used: new Set(), log: [], score: 0, streak: 0, maxStreak: 0, round: 0,
     lives: mode === "endless" ? 3 : Infinity,
     rounds: mode === "sprint" ? 20 : daily ? 10 : mode === "misses" ? Math.min(pool.length, 20) : Infinity,
     dailyPlayed: daily && store.get("daily", {}).date === todayUTC(),
   };
   $("#h-lives-cell").hidden = run.lives === Infinity;
+  $("#h-level-cell").hidden = mode !== "endless";
   $("#h-best").textContent = scores.best(mode);
   show("game");
   nextRound();
@@ -220,7 +255,7 @@ function similarity(a, b) {
 }
 
 function chooseDistractors(target, n) {
-  const s = run.s;
+  const s = run.cur;
   // Wrong answers come from every ship (not just the pool), so small pools still get 4–8 options.
   const all = listFor(s.variants).filter((x) => x.id !== target.id && (s.ground || !x.ground));
   const out = [], fams = new Set([target.family]);
@@ -244,7 +279,18 @@ function chooseDistractors(target, n) {
 function nextRound() {
   if (run.round >= run.rounds || run.lives <= 0) return endRun();
   run.round++;
-  const s = run.s;
+  if (run.mode === "endless") {
+    const hits = run.log.filter((l) => l.ok).length;
+    const level = Math.min(RAMP.length, 1 + Math.floor(hits / HITS_PER_LEVEL));
+    if (level !== run.level) {
+      const prev = run.cur, next = ramped(run.s, level);
+      const note = rampNote(prev, next);
+      if (run.level && note) toast(`Level ${level}: ${note}`);
+      run.level = level; run.cur = next;
+    }
+    $("#h-level").textContent = run.level;
+  }
+  const s = run.cur;
   const target = chooseTarget();
   run.used.add(target.id);
   const n = +s.choices;
@@ -365,7 +411,7 @@ function answer(id) {
   if (!round || round.answered) return;
   round.answered = true;
   stopTimer();
-  const t = round.target, ok = id === t.id, s = run.s;
+  const t = round.target, ok = id === t.id, s = run.cur;
   const elapsed = (performance.now() - round.t0) / 1000;
   let pts = 0;
   if (ok) {
@@ -425,7 +471,7 @@ function endRun() {
   const practice = run.mode === "daily" && run.dailyPlayed;
   const prevBest = scores.best(run.mode);
   const callsign = sanitizeName(store.get("callsign", ""));
-  const mult = multiplier(run.s);
+  const mult = multiplier(run.cur);
   // a run with no answers is not worth a board slot
   const placed = !practice && run.log.length
     ? scores.add(run.mode, { name: callsign, s: run.score, hit: right, n: run.log.length, st: run.maxStreak, x: mult, d: todayUTC() })
@@ -433,7 +479,7 @@ function endRun() {
   const isBest = placed.rank === 1 && run.score > prevBest;
   if (run.mode === "daily" && !practice) store.set("daily", { date: todayUTC(), right, score: run.score });
 
-  $("#res-kicker").textContent = MODE_NAMES[run.mode] + (practice ? " · practice (already played today)" : "");
+  $("#res-kicker").textContent = MODE_NAMES[run.mode] + (run.mode === "endless" ? ` · reached level ${run.level}` : "") + (practice ? " · practice (already played today)" : "");
   $("#res-title").textContent = `${right}/${run.log.length} identified · ${run.score.toLocaleString()} pts`;
   $("#res-sub").textContent = isBest ? "🏆 New high score!" : placed.rank ? `#${placed.rank} on your ${MODE_NAMES[run.mode]} board.` : `Best: ${prevBest.toLocaleString()} pts.`;
   $("#res-sub").classList.toggle("hi", isBest);
@@ -450,9 +496,9 @@ function endRun() {
   const lastHit = [...run.log].reverse().find((l) => l.ok) || run.log[run.log.length - 1];
   const ship = lastHit ? byId.get(lastHit.id) : null;
   const spec = () => ({
-    name: sanitizeName(store.get("callsign", "")), modeName: MODE_NAMES[run.mode], date: todayUTC(),
+    name: sanitizeName(store.get("callsign", "")), modeName: MODE_NAMES[run.mode] + (run.mode === "endless" ? ` Lvl ${run.level}` : ""), date: todayUTC(),
     score: run.score, hit: right, n: run.log.length, streak: run.maxStreak, mult,
-    mods: [...Object.keys(MOD_LABEL).filter((k) => run.s[k]).map((k) => MOD_LABEL[k]), ...(run.s.lookalikes !== "random" ? [run.s.lookalikes] : [])],
+    mods: [...Object.keys(MOD_LABEL).filter((k) => run.cur[k]).map((k) => MOD_LABEL[k]), ...(run.cur.lookalikes !== "random" ? [run.cur.lookalikes] : [])],
     log: run.log, rank: placed.rank,
     ship: ship ? { name: ship.name, src: imgSrc(ship, "holo", "iso") } : null,
   });
@@ -624,4 +670,6 @@ async function init() {
   $("#foot-build").textContent = `game build ${BUILD}`;
   show("menu");
 }
+// headless tests read the live round (?e2e)
+if (new URLSearchParams(location.search).has("e2e")) window.__round = () => round && { target: round.target.id, n: round.options.length, timer: run.cur.timer, level: run.level };
 init();

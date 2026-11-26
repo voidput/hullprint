@@ -5,7 +5,7 @@ Live at https://hullprint.starorg.tools
 Static site in `site/`, deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ## Modes
-- **Endless**: three strikes, streaks add bonus points.
+- **Endless**: three strikes, streaks add bonus points. Gets harder every 5 hits (level 1 to 8): timer 20 s down to 5 s, lookalike and then same-family wrong answers, 6 and then 8 choices, random angles, roll, long range, blur, partial contact and low-res. Each step only tightens your own settings, and score multipliers rise with it.
 - **Sprint 20**: twenty contacts, chase a best score.
 - **Daily 10**: the same seeded ten for everyone each UTC day, fixed settings, shareable emoji result.
 - **Drill misses**: only ships you have got wrong before.
@@ -19,7 +19,7 @@ Static site in `site/`, deployed to GitHub Pages by `.github/workflows/pages.yml
 ## Settings
 - Image: hologram / silhouette / mixed / real in-game caps; angle (3/4, side, top, front, random); tint (hostile red, friendly blue, neutral green, white, shadow).
 - Hard mode (each multiplies score): blur, long range (tiny), random roll and flip, low-res sensor, partial contact (zoomed chunk), 1.2 s flash, lookalike wrong answers (same size and career, or same hull family), 4/6/8 choices, 20/10/5 s timer.
-- Pool: variants (default **base hull only**: variants that share a silhouette, e.g. Avenger Titan/Stalker/Warlock, collapse into one "Aegis Avenger" answer and the reveal lists them; **all variants** for the hard way), manufacturers, ground vehicles, and weighting toward ships you miss. Hull groups live in `HULLS` / `HULL_SPLIT` in `scripts/build_data.py`.
+- Pool: variants (default **base hull only**: variants that share a silhouette, e.g. Avenger Titan/Stalker/Warlock, collapse into one "Aegis Avenger" answer and the reveal lists them; **all variants** for the hard way), manufacturers, ground vehicles, and weighting toward ships you miss. Hull groups use the rsi-plus rule (`assign_lines` in `scripts/build_data.py`): line = family word + mark (Constellation Mk IV ≠ Mk V), 100/300 series and Greycat M-series merged, Hull A/B/C kept as separate hulls (`LETTER_HULLS`).
 - Hints (H): manufacturer, role, size and dimensions, crew, cross-section. Each hint costs 20% of the round's points.
 
 Keys: `1`–`8` answer, `H` hint, `S` skip, `Enter` next.
