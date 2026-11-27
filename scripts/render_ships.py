@@ -56,6 +56,15 @@ VIEWS = {
     "rq_lo": Vector((0.65, 0.6, -0.4)),      # rear-right from below
     "rear": Vector((0.1, 1, 0.12)),
     "belly": Vector((0.05, -0.15, -1)),
+    # Harder set: steep, astern and off-beam looks that hide the planform.
+    "head_hi": Vector((0.1, -1, 0.42)),      # head-on, diving at you
+    "aft": Vector((0, 1, 0)),                # dead astern
+    "tail_lo": Vector((-0.18, 1, -0.3)),     # tail chase from below
+    "rq_hi": Vector((0.5, 0.6, 0.7)),        # rear-right, steep from above
+    "beam_hi": Vector((1, -0.12, 0.5)),      # starboard beam from above
+    "beam_lo": Vector((-1, 0.1, -0.45)),     # port beam from below
+    "dive": Vector((0.1, -0.5, 1)),          # overhead, ahead of the nose
+    "climb": Vector((-0.1, 0.55, -1)),       # underneath, behind the tail
 }
 
 cam_data = bpy.data.cameras.new("cam")

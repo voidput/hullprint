@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 MODELS_DIR=${MODELS_DIR:-../sc-ship-models/models}
 JOBS=${JOBS:-3}; RES=${RES:-512}
-LAST_VIEW=belly   # last key in VIEWS (render_ships.py): present = ship done
+LAST_VIEW=climb   # last key in VIEWS (render_ships.py): present = ship done
 mkdir -p .tmp/renders
 export MODELS_DIR RES
 tail -n +2 ../sc-ship-models/ships.tsv | cut -f1 | while read -r e; do

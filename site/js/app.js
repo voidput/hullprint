@@ -30,11 +30,16 @@ const DAILY_SETTINGS = { ...DEFAULTS, view: "random", lookalikes: "similar", wei
 const MOD_MULT = { blur: 1.3, tiny: 1.3, spin: 1.3, pixel: 1.3, fragment: 1.5, flash: 1.5 };
 const LOOK_MULT = { random: 1, similar: 1.3, variants: 1.6 };
 const CHOICE_MULT = { 4: 1, 6: 1.15, 8: 1.3 };
-const VIEWS = ["iso", "side", "top", "front", "head", "head_lo", "fq_hi", "fq_lo", "rq", "rq_lo", "rear", "belly"];
+const VIEWS = ["iso", "side", "top", "front", "head", "head_lo", "fq_hi", "fq_lo", "rq", "rq_lo", "rear", "belly",
+  "head_hi", "aft", "tail_lo", "rq_hi", "beam_hi", "beam_lo", "dive", "climb"];
 const VIEW_LABEL = { iso: "3/4", side: "Side", top: "Top", front: "Front", head: "Head-on", head_lo: "Head-on low",
-  fq_hi: "Front high", fq_lo: "Front low", rq: "Rear 3/4", rq_lo: "Rear low", rear: "Rear", belly: "Belly" };
-// "radar": a contact closing on you, nose-on; "oblique": off-axis quarters; "random": any angle
-const VIEW_GROUPS = { radar: ["front", "head", "head_lo"], oblique: ["iso", "fq_hi", "fq_lo", "rq", "rq_lo"], random: VIEWS };
+  fq_hi: "Front high", fq_lo: "Front low", rq: "Rear 3/4", rq_lo: "Rear low", rear: "Rear", belly: "Belly",
+  head_hi: "Head-on high", aft: "Astern", tail_lo: "Tail low", rq_hi: "Rear high", beam_hi: "Beam high", beam_lo: "Beam low",
+  dive: "Overhead", climb: "Underneath" };
+// "radar": a contact closing on you, nose-on; "oblique": off-axis quarters; "chase": from astern; "random": any angle
+const VIEW_GROUPS = { radar: ["front", "head", "head_lo", "head_hi"],
+  oblique: ["iso", "fq_hi", "fq_lo", "rq", "rq_lo", "rq_hi", "beam_hi", "beam_lo", "dive", "climb"],
+  chase: ["rear", "aft", "tail_lo", "rq", "rq_lo", "rq_hi", "climb"], random: VIEWS };
 const REVEAL_VIEWS = ["iso", "head", "side", "top", "rq", "belly"];
 const pickView = (v) => (VIEW_GROUPS[v] ? pick(VIEW_GROUPS[v]) : v);
 const HINTS = ["mfr", "role", "size", "crew", "cs"];

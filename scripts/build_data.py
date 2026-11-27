@@ -25,7 +25,8 @@ GAMEDATA = Path(ROOT, "../sc-gamedata/data/game-ships.json").resolve()
 RENDERS = ROOT / ".tmp/renders"
 CAPS = ROOT / "caps"
 SITE = ROOT / "site"
-VIEWS = ["iso", "side", "top", "front", "head", "head_lo", "fq_hi", "fq_lo", "rq", "rq_lo", "rear", "belly"]
+VIEWS = ["iso", "side", "top", "front", "head", "head_lo", "fq_hi", "fq_lo", "rq", "rq_lo", "rear", "belly",
+         "head_hi", "aft", "tail_lo", "rq_hi", "beam_hi", "beam_lo", "dive", "climb"]
 STYLES = ["sil", "holo"]
 
 MFR = {
