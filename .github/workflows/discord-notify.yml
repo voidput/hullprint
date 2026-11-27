@@ -1,0 +1,100 @@
+name: Discord Notify
+
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ["Deploy Pages"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    # Same-repo only: never run for forks / fork-originated workflow_run events.
+    if: >-
+      github.repository == 'voidput/hullprint' &&
+      (github.event_name == 'push' ||
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    steps:
+      - name: Post to Discord
+        env:
+          # Untrusted values go through env only, never interpolated into the script.
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.event_name == 'push' && github.ref_name || github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event_name == 'push' && github.sha || github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+          PUSH_MSGS: ${{ toJSON(github.event.commits.*.message) }}
+          PUSH_AUTHOR: ${{ github.event.head_commit.author.name }}
+          PUSH_COMPARE: ${{ github.event.compare }}
+          PUSH_FORCED: ${{ github.event.forced }}
+          RUN_URL: ${{ github.event_name == 'push' && format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) || github.event.workflow_run.html_url }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_ACTOR: ${{ github.event.workflow_run.triggering_actor.login }}
+          RUN_MSG: ${{ github.event.workflow_run.head_commit.message }}
+          RUN_AUTHOR: ${{ github.event.workflow_run.head_commit.author.name }}
+          HOOK: ${{ secrets.DISCORD_PROJECTS_WEBHOOK }}
+        run: |
+          set -euo pipefail
+
+          if [ "$BRANCH" != "main" ]; then
+            echo "::notice::branch '$BRANCH' not tracked; skipping"; exit 0
+          fi
+          if [ -z "$HOOK" ]; then
+            echo "::warning::secret DISCORD_PROJECTS_WEBHOOK unset; skipping Discord notification"
+            exit 0
+          fi
+          echo "::add-mask::$HOOK"
+
+          SHORT="${SHA:0:7}"
+          COMMIT_URL="https://github.com/$REPO/commit/$SHA"
+
+          if [ "$EVENT" = "push" ]; then
+            TITLE="[$REPO:$BRANCH] push $SHORT"
+            COLOR=3447003 # blue
+            AUTHOR="$PUSH_AUTHOR"
+            URL="${PUSH_COMPARE:-$COMMIT_URL}"
+            [ "$PUSH_FORCED" = "true" ] && TITLE="$TITLE (force)"
+            # Up to 5 commits: first line of each message, short sha unknown per-commit so list subjects.
+            DESC=$(printf '%s' "$PUSH_MSGS" | jq -r '
+              (map(split("\n")[0]) | .[:5] | map("- " + .) | join("\n"))
+              + (if length > 5 then "\n- ... +\(length - 5) more" else "" end)')
+            [ -n "$DESC" ] || DESC="(no commits)"
+          else
+            case "$RUN_CONCLUSION" in
+              success)   COLOR=3066993;  STATE="succeeded" ;;
+              failure)   COLOR=15158332; STATE="FAILED" ;;
+              cancelled) COLOR=9807270;  STATE="cancelled" ;;
+              *)         COLOR=16776960; STATE="$RUN_CONCLUSION" ;;
+            esac
+            TITLE="[$REPO:$BRANCH] $RUN_NAME $STATE ($SHORT)"
+            AUTHOR="${RUN_AUTHOR:-$RUN_ACTOR}"
+            URL="$RUN_URL"
+            DESC=$(printf '%s' "$RUN_MSG" | head -n1)
+          fi
+
+          PAYLOAD=$(jq -n \
+            --arg title "$TITLE" --arg url "$URL" --arg desc "$DESC" \
+            --arg branch "$BRANCH" --arg sha "[$SHORT]($COMMIT_URL)" \
+            --arg author "${AUTHOR:-unknown}" --argjson color "$COLOR" \
+            --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+            {username: "GitHub", allowed_mentions: {parse: []},
+             embeds: [{
+               title: ($title | .[:250]), url: $url,
+               description: ($desc | .[:3500]), color: $color, timestamp: $ts,
+               fields: [
+                 {name: "Branch", value: $branch, inline: true},
+                 {name: "Commit", value: $sha, inline: true},
+                 {name: "Author", value: ($author | .[:200]), inline: true}
+               ]}]}')
+
+          CODE=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --max-time 20 \
+            -H 'Content-Type: application/json' -d "$PAYLOAD" "$HOOK") || CODE=000
+          case "$CODE" in
+            2??) echo "posted to Discord ($CODE)" ;;
+            *)   echo "::warning::Discord webhook returned HTTP $CODE" ;;
+          esac
