@@ -47,4 +47,4 @@ Only 2D renders are published. The 3D models never leave the local machine.
 ### Real hologram captures
 Put in-game target-hologram screenshots, cropped so the ship name is not visible, at `caps/<entity>.png` (entity names are listed in `../sc-ship-models/ships.tsv`), then re-run `build_data.py`. They show up under the "Real in-game caps" and "Mixed" styles.
 
-Fan-made. Not affiliated with Cloud Imperium Games. Star Citizen® and ship designs © Cloud Imperium.
+Fan-made. Not affiliated with Cloud Imperium Games. Star Citizen® and ship designs © Cloud Imperium. See [NOTICE.md](NOTICE.md) for the Fankit mark and the footer rules it comes with.
