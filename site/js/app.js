@@ -30,6 +30,7 @@ const DAILY_SETTINGS = { ...DEFAULTS, view: "random", lookalikes: "similar", wei
 const MOD_MULT = { blur: 1.3, tiny: 1.3, spin: 1.3, pixel: 1.3, fragment: 1.5, flash: 1.5 };
 const LOOK_MULT = { random: 1, similar: 1.3, variants: 1.6 };
 const CHOICE_MULT = { 4: 1, 6: 1.15, 8: 1.3 };
+const SPEED_WINDOW = 10; // s: untimed rounds still pay a speed bonus inside this window
 const VIEWS = ["iso", "side", "top", "front", "head", "head_lo", "fq_hi", "fq_lo", "rq", "rq_lo", "rear", "belly",
   "head_hi", "aft", "tail_lo", "rq_hi", "beam_hi", "beam_lo", "dive", "climb"];
 const VIEW_LABEL = { iso: "3/4", side: "Side", top: "Top", front: "Front", head: "Head-on", head_lo: "Head-on low",
@@ -467,12 +468,14 @@ function answer(id) {
   stopTimer();
   const t = round.target, ok = id === t.id, s = run.cur;
   const elapsed = (performance.now() - round.t0) / 1000;
-  let pts = 0;
+  let pts = 0, fast = 0;
   if (ok) {
     run.streak++;
     run.maxStreak = Math.max(run.maxStreak, run.streak);
-    const speed = +s.timer ? 1 + 0.5 * Math.max(0, 1 - elapsed / +s.timer) : 1;
-    pts = Math.round(100 * multiplier(s) * (round.tricky ? 1.5 : 1) * Math.max(0.2, 1 - 0.2 * round.hints) * speed + Math.min(100, 10 * (run.streak - 1)));
+    // Speed bonus: up to +50% for an instant answer, fading to 0 at the timer (or SPEED_WINDOW s when untimed).
+    const base = 100 * multiplier(s) * (round.tricky ? 1.5 : 1) * Math.max(0.2, 1 - 0.2 * round.hints);
+    fast = Math.round(base * 0.5 * Math.max(0, 1 - elapsed / (+s.timer || SPEED_WINDOW)));
+    pts = Math.round(base) + fast + Math.min(100, 10 * (run.streak - 1));
     run.score += pts;
   } else {
     run.streak = 0;
@@ -494,7 +497,7 @@ function answer(id) {
 
   const v = $("#verdict");
   v.className = "verdict " + (ok ? "good" : "bad");
-  v.textContent = ok ? `Correct · +${pts}` : id === null ? (elapsed >= +s.timer && +s.timer ? "Time out" : "Skipped") : "Wrong";
+  v.textContent = ok ? `Correct · +${pts}${fast ? ` (⚡ ${fast} speed)` : ""}` : id === null ? (elapsed >= +s.timer && +s.timer ? "Time out" : "Skipped") : "Wrong";
   $("#reveal-name").textContent = t.name;
   $("#reveal-meta").textContent = [t.mfr, fmtHint(t, "role"), fmtHint(t, "size"), `crew ${fmtHint(t, "crew")}`].join(" · ")
     + (Array.isArray(t.variants) ? `\nVariants: ${t.variants.join(", ")}` : "");

@@ -26,6 +26,7 @@ Pairs whose holograms differ by less than 0.015 render as the same image and are
 - Hard mode (each multiplies score): blur, long range (tiny), random roll and flip, low-res sensor, partial contact (zoomed chunk), 1.2 s flash, lookalike wrong answers (same size and career, or same hull family), 4/6/8 choices, 20/10/5 s timer.
 - Pool: variants (default **base hull only**: variants that share a silhouette, e.g. Avenger Titan/Stalker/Warlock, collapse into one "Aegis Avenger" answer and the reveal lists them; **all variants** for the hard way), manufacturers, ground vehicles, and weighting toward ships you miss. Hull groups use the rsi-plus rule (`assign_lines` in `scripts/build_data.py`): line = family word + mark (Constellation Mk IV ≠ Mk V), 100/300 series and Greycat M-series merged, Hull A/B/C kept as separate hulls (`LETTER_HULLS`).
 - Hints (H): manufacturer, role, size and dimensions, crew, cross-section. Each hint costs 20% of the round's points.
+- Speed bonus: a correct answer earns up to +50% for speed, fading to zero at the timer limit (or at 10 s with the timer off).
 
 Keys: `1`–`8` answer, `H` hint, `S` skip, `Enter` next.
 
