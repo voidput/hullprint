@@ -194,9 +194,14 @@ function renderMenu() {
     const size = m === "daily" ? poolFor("daily", DAILY_SETTINGS).length : poolFor(m, settings).length;
     b.disabled = m === "misses" ? size === 0 : size < (m === "daily" ? 4 : need);
   });
+  // One attempt per UTC day: the daily locks the moment it starts, so quitting mid-run does not buy a retry.
   const d = store.get("daily", {});
-  const dailyDesc = $('.mode[data-mode="daily"] .mode-desc');
-  dailyDesc.textContent = d.date === todayUTC() ? `Done today: ${d.right}/10, ${d.score} pts. Replay is practice.` : "Same ten for everyone today. Fixed settings, shareable.";
+  const dailyBtn = $('.mode[data-mode="daily"]');
+  if (dailyPlayedToday()) dailyBtn.disabled = true;
+  const next = `Next one in ${untilUTCMidnight()}.`;
+  dailyBtn.querySelector(".mode-desc").textContent = !dailyPlayedToday() ? "Same ten for everyone today. Fixed settings, shareable. One attempt."
+    : d.done ? `Done today: ${d.right}/10, ${(d.score || 0).toLocaleString()} pts. ${next}`
+    : `Started today and left after ${d.n || 0}/10 (${d.right || 0} right). ${next}`;
   const missN = poolFor("misses", settings).length;
   $('.mode[data-mode="misses"] .mode-desc').textContent = missN ? `${missN} ships you have missed before.` : "Nothing to drill yet. Play a run first.";
   $$(".mode").forEach((b) => {
@@ -269,8 +274,18 @@ function rampNote(prev, cur) {
   return out.join(", ");
 }
 
+const dailyPlayedToday = () => store.get("daily", {}).date === todayUTC();
+function untilUTCMidnight() {
+  const now = new Date(), m = Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now) / 60000);
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+}
+const saveDaily = (done) => store.set("daily", {
+  date: run.day, right: run.log.filter((l) => l.ok).length, score: run.score, n: run.log.length, done,
+});
+
 function startRun(mode) {
   const daily = mode === "daily";
+  if (daily && dailyPlayedToday()) { show("menu"); return; }
   const s = daily ? DAILY_SETTINGS : { ...settings };
   rng = daily ? mulberry32(hashStr(todayUTC() + "|" + BUILD)) : Math.random;
   const pool = poolFor(mode, s);
@@ -278,8 +293,9 @@ function startRun(mode) {
     mode, s, cur: s, level: 0, pool, used: new Set(), log: [], score: 0, streak: 0, maxStreak: 0, round: 0,
     lives: mode === "endless" ? 3 : Infinity,
     rounds: mode === "sprint" ? 20 : daily ? 10 : mode === "misses" ? Math.min(pool.length, 20) : Infinity,
-    dailyPlayed: daily && store.get("daily", {}).date === todayUTC(),
+    day: todayUTC(), // the daily's date is fixed at start, so a run that crosses midnight still counts for its own day
   };
+  if (daily) saveDaily(false);
   $("#h-lives-cell").hidden = run.lives === Infinity;
   $("#h-level-cell").hidden = mode !== "endless";
   $("#btn-end").hidden = mode !== "endless";
@@ -481,8 +497,9 @@ function answer(id) {
     run.streak = 0;
     if (run.lives !== Infinity) run.lives--;
   }
-  if (!(run.mode === "daily" && run.dailyPlayed)) record(t.id, ok);
+  record(t.id, ok);
   run.log.push({ id: t.id, ok, pts, guess: id, hints: round.hints });
+  if (run.mode === "daily") saveDaily(false);
 
   $$("#choices .choice").forEach((b) => {
     b.disabled = true;
@@ -525,18 +542,18 @@ function updateHud() {
 function endRun() {
   stopTimer();
   const right = run.log.filter((l) => l.ok).length;
-  const practice = run.mode === "daily" && run.dailyPlayed;
   const prevBest = scores.best(run.mode);
   const callsign = sanitizeName(store.get("callsign", ""));
   const mult = multiplier(run.cur);
   // a run with no answers is not worth a board slot
-  const placed = !practice && run.log.length
+  const placed = run.log.length
     ? scores.add(run.mode, { name: callsign, s: run.score, hit: right, n: run.log.length, st: run.maxStreak, x: mult, d: todayUTC() })
     : { rank: 0, id: "" };
   const isBest = placed.rank === 1 && run.score > prevBest;
-  if (run.mode === "daily" && !practice) store.set("daily", { date: todayUTC(), right, score: run.score });
+  if (run.mode === "daily") saveDaily(true);
+  $("#btn-again").hidden = run.mode === "daily";
 
-  $("#res-kicker").textContent = MODE_NAMES[run.mode] + (run.mode === "endless" ? ` · reached level ${run.level}` : "") + (practice ? " · practice (already played today)" : "");
+  $("#res-kicker").textContent = MODE_NAMES[run.mode] + (run.mode === "endless" ? ` · reached level ${run.level}` : "");
   $("#res-title").textContent = `${right}/${run.log.length} identified · ${run.score.toLocaleString()} pts`;
   $("#res-sub").textContent = isBest ? "🏆 New high score!" : placed.rank ? `#${placed.rank} on your ${MODE_NAMES[run.mode]} board.` : `Best: ${prevBest.toLocaleString()} pts.`;
   $("#res-sub").classList.toggle("hi", isBest);

@@ -51,6 +51,9 @@ MARK = re.compile(r"\bmk (iv|iii|ii|i|v)\b")
 SERIES = [(re.compile(r"^1\d\d[a-z]$"), "100 series", "100 Series"),
           (re.compile(r"^3\d\d[a-z]$"), "300 series", "300 Series"),
           (re.compile(r"^(mtc|mdc|mxc)$"), "m series", "M-Series")]
+# Variants sold under their own name, on another ship's hull: same family, so neither is a lookalike
+# wrong answer for the other (Fortune is a Prospector, Glaive a Scythe). Each stays its own quiz answer.
+KIN = {"fortune": "prospector", "glaive": "scythe"}
 # Families whose letter-suffixed members are different hulls, not variants: Hull A / B / C differ in size and shape.
 LETTER_HULLS = {"hull"}
 
@@ -127,6 +130,7 @@ def assign_lines(ships: list[dict]) -> dict:
     for s in ships:
         s["family"] = family_of(s["name"], bases, codes)
         s["hull"] = line_of(s["name"], s["family"])
+        s["family"] = KIN.get(s["family"], s["family"])
     groups: dict[str, list[dict]] = {}
     for s in ships:
         groups.setdefault(s["hull"], []).append(s)
